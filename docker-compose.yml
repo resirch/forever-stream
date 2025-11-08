@@ -1,0 +1,19 @@
+services:
+  forever-stream:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+      network: host
+    container_name: forever-stream
+    restart: unless-stopped
+    network_mode: host  # Use host network for better DNS and network access
+    environment:
+      - DISPLAY=:99
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/app/logs
+      - ./overlays:/app/overlays
+    shm_size: '2gb'
+    command: bash scripts/start.sh
+

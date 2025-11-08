@@ -1,1 +1,337 @@
-# forever-stream
+# Forever Stream
+
+A headless Twitch streaming system that runs 24/7 on a VPS, automatically greeting viewers, tracking recent viewers, displaying Steam status, and handling chat commands with Discord integration.
+
+## Overview
+
+This application creates an automated Twitch stream that:
+- Displays a web-based overlay with real-time information
+- Greets viewers when they join with a fade-in animation
+- Tracks and logs recent viewers
+- Shows Steam online/offline status
+- Displays a clock (configurable timezone)
+- Handles `!ping` chat command with Discord webhook notifications
+- Automatically restarts the stream every 24 hours to prevent Twitch from taking it down
+- Streams using FFmpeg, capturing the X11 display where the overlay browser is rendered
+
+## Architecture
+
+### Components
+
+1. **Overlay Server** (`overlay_server.py`)
+   - Flask web server that serves the overlay HTML
+   - Uses Flask-SocketIO for real-time updates
+   - Broadcasts Steam status, viewer joins, and ping cooldown timers
+
+2. **Main Application** (`main.py`)
+   - Orchestrates all components
+   - Manages 24-hour restart cycle
+   - Coordinates status updates every 60 seconds
+
+3. **FFmpeg Streamer** (`ffmpeg_streamer.py`)
+   - Captures X11 display (Xvfb) using `x11grab`
+   - Streams directly to Twitch RTMP endpoint
+   - Handles stream restarts
+
+4. **Browser Display** (`launch_browser.py`)
+   - Launches Firefox in kiosk mode on Xvfb display
+   - Displays the overlay HTML page
+   - Automatically dismisses Firefox security warnings
+   - Hides cursor using unclutter
+
+5. **Twitch Client** (`twitch_client.py`)
+   - Fetches channel ID from Twitch Helix API
+   - Gets viewer list from TMI API
+   - Validates OAuth tokens
+
+6. **Chat Monitor** (`chat_monitor.py`)
+   - Uses twitchio to monitor chat for commands
+   - Handles `!ping` command with cooldown
+
+7. **Viewer Tracker** (`viewer_tracker.py`)
+   - Detects new viewer joins
+   - Logs viewers to `logs/viewer.log`
+   - Maintains recent viewers list
+
+8. **Steam Client** (`steam_client.py`)
+   - Queries Steam API for user online status
+   - Updates overlay with status indicator
+
+9. **Discord Client** (`discord_client.py`)
+   - Sends webhook notifications for `!ping` commands
+
+### How It Works
+
+1. **Startup Sequence:**
+   - Xvfb (virtual X server) starts on display `:99`
+   - Fluxbox window manager starts
+   - Overlay server starts on port 8080
+   - Firefox launches in kiosk mode, displaying the overlay
+   - FFmpeg starts capturing the X11 display and streaming to Twitch
+
+2. **Runtime:**
+   - Overlay server serves HTML/CSS/JS to the browser
+   - Browser displays overlay with real-time updates via Socket.IO
+   - FFmpeg captures the browser window and streams it to Twitch
+   - Status updates run every 60 seconds
+   - Stream restarts every 24 hours
+
+3. **Viewer Interaction:**
+   - When a viewer joins, the viewer tracker detects it
+   - Overlay shows greeting animation
+   - Viewer is logged to `logs/viewer.log`
+   - Recent viewers list updates
+
+4. **Chat Commands:**
+   - Chat monitor listens for `!ping` command
+   - If not on cooldown, sends Discord webhook notification
+   - Shows cooldown timer on overlay
+
+## Setup Instructions
+
+### Prerequisites
+
+- Docker and Docker Compose installed
+- A VPS or server with:
+  - ARM64 or x86_64 architecture
+  - At least 2GB RAM
+  - Network access to Twitch RTMP servers
+  - Port 8080 available (for overlay server, internal only)
+
+### Step 1: Clone and Navigate
+
+```bash
+cd /home/ubuntu/projects
+git clone <repository-url> forever-stream
+cd forever-stream
+```
+
+### Step 2: Create `.env` File
+
+Create a `.env` file in the project root with the following variables:
+
+```env
+# Twitch Configuration
+TWITCH_CLIENT_ID=your_twitch_client_id
+TWITCH_CLIENT_SECRET=your_twitch_client_secret
+TWITCH_ACCESS_TOKEN=your_oauth_token_without_oauth_prefix
+TWITCH_CHANNEL_NAME=your_channel_name
+TWITCH_RTMP_KEY=your_rtmp_stream_key
+
+# Steam API
+STEAM_API_KEY=your_steam_api_key
+STEAM_USER_ID=your_steam_user_id
+
+# Discord Webhook
+DISCORD_WEBHOOK_URL=your_discord_webhook_url
+
+# Overlay Server (optional, defaults shown)
+OVERLAY_SERVER_HOST=0.0.0.0
+OVERLAY_SERVER_PORT=8080
+
+# Timezone (optional, defaults to America/Chicago)
+TIMEZONE=America/Chicago
+```
+
+### Step 3: Obtain API Keys and Tokens
+
+#### Twitch Configuration
+
+1. **Create a Twitch Application:**
+   - Go to https://dev.twitch.tv/console/apps
+   - Click "Register Your Application"
+   - Set OAuth Redirect URL to `http://localhost`
+   - Copy the **Client ID** and **Client Secret**
+
+2. **Generate OAuth Token:**
+   - Go to https://twitchtokengenerator.com/
+   - Select scopes: `chat:read` (required)
+   - Click "Generate Token"
+   - Copy the token (without `oauth:` prefix)
+
+3. **Get RTMP Stream Key:**
+   - Go to https://dashboard.twitch.tv/settings/stream
+   - Copy your "Stream Key"
+   - This is your `TWITCH_RTMP_KEY`
+
+4. **Channel Name:**
+   - Your Twitch username (e.g., `sirchhistory`)
+
+#### Steam API
+
+1. **Get Steam API Key:**
+   - Go to https://steamcommunity.com/dev/apikey
+   - Register for an API key
+   - Copy the key
+
+2. **Get Steam User ID:**
+   - Your Steam 64-bit ID (can be found at https://steamid.io/)
+
+#### Discord Webhook
+
+1. **Create Discord Webhook:**
+   - Go to your Discord server settings
+   - Navigate to Integrations → Webhooks
+   - Create a new webhook
+   - Copy the webhook URL
+
+### Step 4: Build and Start
+
+```bash
+# Build the Docker image
+sudo docker-compose build
+
+# Start the container
+sudo docker-compose up -d
+
+# View logs
+sudo docker-compose logs -f
+```
+
+### Step 5: Verify
+
+1. Check that the container is running:
+   ```bash
+   sudo docker-compose ps
+   ```
+
+2. Check logs for any errors:
+   ```bash
+   sudo docker-compose logs | grep -i error
+   ```
+
+3. Verify the stream is live on your Twitch channel
+
+## File Structure
+
+```
+forever-stream/
+├── main.py                 # Main application orchestrator
+├── overlay_server.py       # Flask server for overlay
+├── ffmpeg_streamer.py     # FFmpeg streaming handler
+├── launch_browser.py       # Browser launcher
+├── twitch_client.py        # Twitch API client
+├── chat_monitor.py         # Chat command monitor
+├── viewer_tracker.py       # Viewer tracking system
+├── steam_client.py         # Steam API client
+├── discord_client.py       # Discord webhook client
+├── config.py               # Configuration loader
+├── start.sh                # Container startup script
+├── Dockerfile              # Docker image definition
+├── docker-compose.yml      # Docker Compose configuration
+├── requirements.txt         # Python dependencies
+├── .env                    # Environment variables (create this)
+├── overlays/
+│   └── index.html          # Overlay HTML/CSS/JS
+├── assets/                 # Static assets (sound effects, etc.)
+└── logs/                   # Application logs
+    ├── app.log            # Main application log
+    └── viewer.log         # Viewer join log
+```
+
+## Features
+
+### Overlay Elements
+
+- **Steam Status** (Top Left): Green/red dot with online/offline status
+- **Clock** (Top Right): Current time in configured timezone
+- **Ping Cooldown Timer** (Top Center): Shows when `!ping` is on cooldown
+- **Greeting** (Center): Fades in when viewer joins, fades out after 20 seconds
+- **Recent Viewers** (Bottom Right): List of 10 most recent viewers
+- **Notification** (Bottom Center): Message about 24-hour auto-restart
+
+### Chat Commands
+
+- **`!ping`**: Sends a Discord webhook notification (5-minute cooldown)
+
+### Automatic Features
+
+- **24-Hour Restart**: Stream automatically restarts every 24 hours
+- **Status Updates**: Steam status and viewer list update every 60 seconds
+- **Viewer Logging**: All viewers are logged with timestamps to `logs/viewer.log`
+
+## Troubleshooting
+
+### Stream Not Starting
+
+- Check FFmpeg logs: `sudo docker-compose logs | grep ffmpeg`
+- Verify RTMP key is correct in `.env`
+- Check network connectivity to Twitch RTMP servers
+
+### Browser Not Displaying Overlay
+
+- Check overlay server logs: `sudo docker-compose logs | grep overlay`
+- Verify Firefox launched: `sudo docker-compose logs | grep firefox`
+- Check Xvfb is running: `sudo docker-compose exec forever-stream ps aux | grep Xvfb`
+
+### 401 Twitch API Errors
+
+- Verify token is not expired (regenerate if needed)
+- Ensure `TWITCH_CLIENT_ID` matches the app that generated the token
+- Check token has `chat:read` scope
+- Token should NOT include `oauth:` prefix (code handles this)
+
+### Token Validation
+
+The application automatically validates tokens on startup. Check logs for:
+- `Token validated successfully` - Token is working
+- `Token validation failed` - Token is invalid or expired
+
+## Maintenance
+
+### Viewing Logs
+
+```bash
+# All logs
+sudo docker-compose logs -f
+
+# Application log only
+tail -f logs/app.log
+
+# Viewer log only
+tail -f logs/viewer.log
+```
+
+### Restarting
+
+```bash
+sudo docker-compose restart
+```
+
+### Rebuilding After Code Changes
+
+```bash
+sudo docker-compose build
+sudo docker-compose up -d
+```
+
+### Updating Environment Variables
+
+1. Edit `.env` file
+2. Restart container: `sudo docker-compose restart`
+
+## Technical Details
+
+### Streaming Method
+
+- Uses FFmpeg with `x11grab` to capture X11 display
+- Streams directly to Twitch RTMP endpoint
+- Video: H.264, 1920x1080, 30fps, 2500k bitrate
+- Audio: Not included (video-only streaming)
+
+### Display System
+
+- Xvfb (X Virtual Framebuffer) provides headless X server
+- Fluxbox window manager manages browser window
+- Firefox runs in kiosk mode, displaying overlay
+- Unclutter hides the mouse cursor
+
+### Network
+
+- Uses `network_mode: host` for better DNS and network access
+- Overlay server runs on port 8080 (internal only)
+- No external ports need to be exposed
+
+## License
+
+This is a personal project for automated Twitch streaming.
