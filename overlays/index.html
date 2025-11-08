@@ -75,11 +75,22 @@
             position: absolute;
             top: 20px;
             right: 20px;
-            background: rgba(0, 0, 0, 0.7);
+            background: rgba(14, 14, 16, 1);
             padding: 10px 20px;
             border-radius: 8px;
             font-size: 39.6px; /* Increased by 50% from 26.4px */
             font-weight: bold;
+        }
+        
+        .clock-time {
+            display: block;
+        }
+        
+        .local-time {
+            margin-top: 5px;
+            font-size: 0.6em; /* Relative to parent font size */
+            font-weight: normal;
+            opacity: 0.8;
         }
         
         /* Delay Timer - Top Middle */
@@ -174,7 +185,10 @@
     </div>
     
     <!-- Clock -->
-    <div class="clock" id="clock">--:--:--</div>
+    <div class="clock">
+        <div class="clock-time" id="clock">--:--:--</div>
+        <div class="local-time">(my local time)</div>
+    </div>
     
     <!-- Delay Timer -->
     <div class="delay-timer" id="delayTimer"></div>
