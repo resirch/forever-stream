@@ -49,7 +49,10 @@ class ForeverStream:
         self.twitch_client = TwitchClient()
         self.discord_client = DiscordClient()
         self.viewer_tracker = ViewerTracker()
-        self.chat_monitor = ChatMonitor(self.handle_chat_command)
+        self.chat_monitor = ChatMonitor(
+            self.handle_chat_command,
+            self.handle_chat_message
+        )
         self.ffmpeg_streamer = None
         self.stream_start_time = None
         self.restart_interval = timedelta(hours=24)
@@ -93,6 +96,17 @@ class ForeverStream:
         except Exception as e:
             logger.error(f"Error updating Steam status: {e}")
     
+    def handle_chat_message(self, username: str, message: str):
+        """Handle all chat messages - send to Discord."""
+        # Don't send !ping command messages as regular messages (they're handled separately)
+        if message.strip().lower() == "!ping":
+            logger.debug(f"Skipping !ping command in handle_chat_message (handled separately)")
+            return
+        
+        # Send message to Discord in format "username - message"
+        logger.info(f"Sending chat message to Discord: {username} - {message}")
+        self.discord_client.send_message(username, message)
+    
     def handle_chat_command(self, username: str, message: str):
         """Handle chat commands."""
         global ping_cooldown_until
@@ -111,7 +125,7 @@ class ForeverStream:
             # Start timer on overlay
             start_ping_timer(PING_COOLDOWN_SECONDS)
             
-            # Send Discord webhook
+            # Send Discord webhook with @here
             self.discord_client.send_ping(username)
             
             logger.info(f"!ping command executed by {username}")

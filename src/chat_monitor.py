@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 class ChatBot(commands.Bot):
     """Twitch chat bot for monitoring commands."""
     
-    def __init__(self, command_handler):
+    def __init__(self, command_handler, message_handler=None):
         token = Config.TWITCH_ACCESS_TOKEN
         if not token.startswith('oauth:'):
             token = f'oauth:{token}'
@@ -21,6 +21,7 @@ class ChatBot(commands.Bot):
             initial_channels=[Config.TWITCH_CHANNEL_NAME]
         )
         self.command_handler = command_handler
+        self.message_handler = message_handler
     
     async def event_ready(self):
         """Called when the bot is ready."""
@@ -32,6 +33,16 @@ class ChatBot(commands.Bot):
         # Ignore messages from the bot itself
         if message.echo:
             return
+        
+        # Send all messages to Discord (including commands)
+        if self.message_handler:
+            try:
+                username = message.author.name if message.author else "Unknown"
+                message_content = message.content
+                logger.debug(f"Processing chat message from {username}: {message_content}")
+                self.message_handler(username, message_content)
+            except Exception as e:
+                logger.error(f"Error in message_handler: {e}", exc_info=True)
         
         # Handle commands
         await self.handle_commands(message)
@@ -48,8 +59,9 @@ class ChatBot(commands.Bot):
 class ChatMonitor:
     """Monitor Twitch chat for commands."""
     
-    def __init__(self, command_handler):
+    def __init__(self, command_handler, message_handler=None):
         self.command_handler = command_handler
+        self.message_handler = message_handler
         self.bot = None
         self.running = False
     
@@ -60,7 +72,7 @@ class ChatMonitor:
                 logger.warning("Twitch credentials not configured, chat monitoring disabled")
                 return
             
-            self.bot = ChatBot(self.command_handler)
+            self.bot = ChatBot(self.command_handler, self.message_handler)
             self.running = True
             
             # Run bot in a thread
@@ -111,7 +123,7 @@ class ChatMonitor:
                                     logger.info("Token refreshed, recreating chat bot...")
                                     # Config.TWITCH_ACCESS_TOKEN was updated by _refresh_access_token
                                     # Recreate bot with new token
-                                    self.bot = ChatBot(self.command_handler)
+                                    self.bot = ChatBot(self.command_handler, self.message_handler)
                                     retry_count += 1
                                     time.sleep(2)  # Wait before retry
                                     continue
