@@ -18,46 +18,49 @@ This application creates an automated Twitch stream that:
 
 ### Components
 
-1. **Overlay Server** (`overlay_server.py`)
+1. **Overlay Server** (`src/overlay_server.py`)
    - Flask web server that serves the overlay HTML
    - Uses Flask-SocketIO for real-time updates
    - Broadcasts Steam status, viewer joins, and ping cooldown timers
 
-2. **Main Application** (`main.py`)
+2. **Main Application** (`src/main.py`)
    - Orchestrates all components
    - Manages 24-hour restart cycle
    - Coordinates status updates every 60 seconds
 
-3. **FFmpeg Streamer** (`ffmpeg_streamer.py`)
+3. **FFmpeg Streamer** (`src/ffmpeg_streamer.py`)
    - Captures X11 display (Xvfb) using `x11grab`
    - Streams directly to Twitch RTMP endpoint
    - Handles stream restarts
 
-4. **Browser Display** (`launch_browser.py`)
+4. **Browser Display** (`src/launch_browser.py`)
    - Launches Firefox in kiosk mode on Xvfb display
    - Displays the overlay HTML page
    - Automatically dismisses Firefox security warnings
    - Hides cursor using unclutter
 
-5. **Twitch Client** (`twitch_client.py`)
+5. **Twitch Client** (`src/twitch_client.py`)
    - Fetches channel ID from Twitch Helix API
-   - Gets viewer list from TMI API
+   - Gets viewer list from Helix API (with TMI fallback)
    - Validates OAuth tokens
+   - Automatically refreshes tokens using refresh token
 
-6. **Chat Monitor** (`chat_monitor.py`)
+6. **Chat Monitor** (`src/chat_monitor.py`)
    - Uses twitchio to monitor chat for commands
    - Handles `!ping` command with cooldown
+   - Automatically reconnects with refreshed tokens
 
-7. **Viewer Tracker** (`viewer_tracker.py`)
+7. **Viewer Tracker** (`src/viewer_tracker.py`)
    - Detects new viewer joins
    - Logs viewers to `logs/viewer.log`
    - Maintains recent viewers list
+   - Skips greeting for initial viewers and viewers joining within first 60 seconds
 
-8. **Steam Client** (`steam_client.py`)
+8. **Steam Client** (`src/steam_client.py`)
    - Queries Steam API for user online status
    - Updates overlay with status indicator
 
-9. **Discord Client** (`discord_client.py`)
+9. **Discord Client** (`src/discord_client.py`)
    - Sends webhook notifications for `!ping` commands
 
 ### How It Works
@@ -208,27 +211,31 @@ sudo docker-compose logs -f
 
 ```
 forever-stream/
-├── main.py                 # Main application orchestrator
-├── overlay_server.py       # Flask server for overlay
-├── ffmpeg_streamer.py     # FFmpeg streaming handler
-├── launch_browser.py       # Browser launcher
-├── twitch_client.py        # Twitch API client
-├── chat_monitor.py         # Chat command monitor
-├── viewer_tracker.py       # Viewer tracking system
-├── steam_client.py         # Steam API client
-├── discord_client.py       # Discord webhook client
-├── config.py               # Configuration loader
-├── start.sh                # Container startup script
+├── src/                    # Python source code
+│   ├── __init__.py
+│   ├── main.py             # Main application orchestrator
+│   ├── overlay_server.py   # Flask server for overlay
+│   ├── ffmpeg_streamer.py  # FFmpeg streaming handler
+│   ├── launch_browser.py   # Browser launcher
+│   ├── twitch_client.py    # Twitch API client (with token refresh)
+│   ├── chat_monitor.py     # Chat command monitor
+│   ├── viewer_tracker.py   # Viewer tracking system
+│   ├── steam_client.py     # Steam API client
+│   ├── discord_client.py   # Discord webhook client
+│   └── config.py           # Configuration loader
+├── scripts/                # Shell scripts
+│   └── start.sh            # Container startup script
+├── overlays/               # Overlay frontend
+│   └── index.html          # Overlay HTML/CSS/JS
+├── logs/                   # Application logs
+│   ├── app.log            # Main application log
+│   └── viewer.log         # Viewer join log
 ├── Dockerfile              # Docker image definition
 ├── docker-compose.yml      # Docker Compose configuration
-├── requirements.txt         # Python dependencies
-├── .env                    # Environment variables (create this)
-├── overlays/
-│   └── index.html          # Overlay HTML/CSS/JS
-├── assets/                 # Static assets (sound effects, etc.)
-└── logs/                   # Application logs
-    ├── app.log            # Main application log
-    └── viewer.log         # Viewer join log
+├── requirements.txt        # Python dependencies
+├── test_twitch_token.py   # Token validation test script
+├── README.md               # This file
+└── .env                    # Environment variables (create this)
 ```
 
 ## Features
@@ -270,14 +277,22 @@ forever-stream/
 
 - Verify token is not expired (regenerate if needed)
 - Ensure `TWITCH_CLIENT_ID` matches the app that generated the token
-- Check token has `chat:read` scope
+- Check token has required scopes: `chat:read`, `chat:edit`, `moderator:read:chatters`
 - Token should NOT include `oauth:` prefix (code handles this)
+- **Automatic Token Refresh**: If `TWITCH_REFRESH_TOKEN` and `TWITCH_CLIENT_SECRET` are set, the system will automatically refresh expired tokens
 
 ### Token Validation
 
 The application automatically validates tokens on startup. Check logs for:
 - `Token validated successfully` - Token is working
 - `Token validation failed` - Token is invalid or expired
+
+You can also test your token configuration before starting the container:
+```bash
+python3 test_twitch_token.py
+```
+
+This script will validate your token, check scopes, and test API connectivity.
 
 ## Maintenance
 
