@@ -13,6 +13,7 @@ class Config:
     TWITCH_CLIENT_ID = os.getenv("TWITCH_CLIENT_ID", "")
     TWITCH_CLIENT_SECRET = os.getenv("TWITCH_CLIENT_SECRET", "")
     TWITCH_ACCESS_TOKEN = os.getenv("TWITCH_ACCESS_TOKEN", "")
+    TWITCH_REFRESH_TOKEN = os.getenv("TWITCH_REFRESH_TOKEN", "")
     TWITCH_CHANNEL_NAME = os.getenv("TWITCH_CHANNEL_NAME", "")
     TWITCH_RTMP_KEY = os.getenv("TWITCH_RTMP_KEY", "")
     

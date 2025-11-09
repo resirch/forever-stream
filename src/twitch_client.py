@@ -1,6 +1,7 @@
 """Twitch API client for viewer detection and chat commands."""
 import requests
 import logging
+import os
 from .config import Config
 
 logger = logging.getLogger(__name__)
@@ -13,11 +14,13 @@ class TwitchClient:
     
     def __init__(self):
         self.client_id = Config.TWITCH_CLIENT_ID
+        self.client_secret = Config.TWITCH_CLIENT_SECRET
         # Remove "oauth:" prefix if present (code adds "Bearer" automatically)
         token = Config.TWITCH_ACCESS_TOKEN
         if token and token.startswith("oauth:"):
             token = token[6:]  # Remove "oauth:" prefix
         self.access_token = token
+        self.refresh_token = Config.TWITCH_REFRESH_TOKEN
         self.channel_name = Config.TWITCH_CHANNEL_NAME
         self._channel_id = None
         
@@ -30,11 +33,109 @@ class TwitchClient:
             logger.warning(f"TWITCH_ACCESS_TOKEN appears to be too short ({len(self.access_token)} chars). Twitch tokens are typically 30+ characters.")
         if not self.channel_name:
             logger.warning("TWITCH_CHANNEL_NAME is not set")
+        if not self.refresh_token:
+            logger.warning("TWITCH_REFRESH_TOKEN is not set - automatic token refresh will not be available")
+        if not self.client_secret:
+            logger.warning("TWITCH_CLIENT_SECRET is not set - automatic token refresh will not be available")
         
         # Validate token by making a test request
         if self.client_id and self.access_token:
             self._validate_token()
         
+    def _refresh_access_token(self):
+        """Refresh the access token using the refresh token."""
+        if not self.refresh_token:
+            logger.error("Cannot refresh token: TWITCH_REFRESH_TOKEN is not set")
+            return False
+        if not self.client_id or not self.client_secret:
+            logger.error("Cannot refresh token: TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set")
+            return False
+        
+        try:
+            url = "https://id.twitch.tv/oauth2/token"
+            params = {
+                "grant_type": "refresh_token",
+                "refresh_token": self.refresh_token,
+                "client_id": self.client_id,
+                "client_secret": self.client_secret
+            }
+            response = requests.post(url, params=params, timeout=10)
+            
+            if response.status_code == 200:
+                data = response.json()
+                new_access_token = data.get("access_token")
+                new_refresh_token = data.get("refresh_token")
+                
+                if new_access_token:
+                    # Remove "oauth:" prefix if present
+                    if new_access_token.startswith("oauth:"):
+                        new_access_token = new_access_token[6:]
+                    
+                    old_token_preview = self.access_token[:10] if self.access_token else "none"
+                    self.access_token = new_access_token
+                    logger.info(f"Token refreshed successfully (old: {old_token_preview}..., new: {new_access_token[:10]}...)")
+                    
+                    # Update refresh token if a new one was provided
+                    if new_refresh_token:
+                        self.refresh_token = new_refresh_token
+                        logger.info("Refresh token updated")
+                    
+                    # Update Config class variable so other components can use the new token
+                    Config.TWITCH_ACCESS_TOKEN = new_access_token
+                    if new_refresh_token:
+                        Config.TWITCH_REFRESH_TOKEN = new_refresh_token
+                    
+                    # Try to update .env file if it exists
+                    self._update_env_file(new_access_token, new_refresh_token)
+                    
+                    return True
+                else:
+                    logger.error("Token refresh response missing access_token")
+                    return False
+            else:
+                logger.error(f"Token refresh failed with status {response.status_code}: {response.text[:200]}")
+                return False
+                
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Error refreshing token: {e}")
+            return False
+    
+    def _update_env_file(self, new_access_token, new_refresh_token=None):
+        """Update .env file with new tokens (if file exists and is writable)."""
+        try:
+            env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.env')
+            if not os.path.exists(env_path):
+                logger.debug(".env file not found, skipping token update")
+                return
+            
+            # Read current .env file
+            with open(env_path, 'r') as f:
+                lines = f.readlines()
+            
+            # Update tokens in lines
+            updated = False
+            new_lines = []
+            for line in lines:
+                if line.strip().startswith('TWITCH_ACCESS_TOKEN='):
+                    new_lines.append(f'TWITCH_ACCESS_TOKEN={new_access_token}\n')
+                    updated = True
+                elif new_refresh_token and line.strip().startswith('TWITCH_REFRESH_TOKEN='):
+                    new_lines.append(f'TWITCH_REFRESH_TOKEN={new_refresh_token}\n')
+                    updated = True
+                else:
+                    new_lines.append(line)
+            
+            # Write back if updated
+            if updated:
+                with open(env_path, 'w') as f:
+                    f.writelines(new_lines)
+                logger.info("Updated .env file with new tokens")
+            else:
+                logger.debug("No token lines found in .env file to update")
+                
+        except Exception as e:
+            logger.warning(f"Could not update .env file with new tokens: {e}")
+    
     def _validate_token(self):
         """Validate the token by making a test request to Twitch API."""
         try:
@@ -51,12 +152,30 @@ class TwitchClient:
                 if 'moderator:read:chatters' not in scopes:
                     logger.warning("Token is missing 'moderator:read:chatters' scope. Viewer tracking may not work properly.")
                     logger.warning("Generate a new token with this scope at: https://twitchtokengenerator.com/")
+                return True
             elif response.status_code == 401:
-                logger.error("Token validation failed: Token is invalid or expired")
+                logger.warning("Token validation failed: Token is invalid or expired")
+                # Try to refresh the token
+                if self.refresh_token and self.client_secret:
+                    logger.info("Attempting to refresh token...")
+                    if self._refresh_access_token():
+                        # Re-validate with new token
+                        return self._validate_token()
+                    else:
+                        logger.error("Token refresh failed")
+                else:
+                    logger.error("Token expired and refresh token not available")
+                return False
             else:
                 logger.warning(f"Token validation returned status {response.status_code}")
+                return False
         except Exception as e:
             logger.debug(f"Could not validate token: {e}")
+            return False
+    
+    def get_access_token(self):
+        """Get the current access token (may have been refreshed)."""
+        return self.access_token
     
     def _get_headers(self):
         """Get headers for Twitch API requests."""
@@ -90,7 +209,25 @@ class TwitchClient:
                 
         except requests.exceptions.HTTPError as e:
             if e.response.status_code == 401:
-                logger.error(f"Twitch API authentication failed (401). Check your TWITCH_ACCESS_TOKEN and TWITCH_CLIENT_ID in .env file.")
+                logger.warning(f"Twitch API authentication failed (401). Attempting to refresh token...")
+                # Try to refresh the token
+                if self.refresh_token and self.client_secret:
+                    if self._refresh_access_token():
+                        # Retry the request with new token
+                        try:
+                            headers = self._get_headers()
+                            response = requests.get(url, params=params, headers=headers, timeout=5)
+                            response.raise_for_status()
+                            data = response.json()
+                            users = data.get("data", [])
+                            if users:
+                                self._channel_id = users[0]["id"]
+                                logger.info("Successfully fetched channel ID after token refresh")
+                                return self._channel_id
+                        except Exception as retry_error:
+                            logger.error(f"Retry after token refresh failed: {retry_error}")
+                    else:
+                        logger.error("Token refresh failed")
                 logger.error("Token may be expired, invalid, or missing required scopes. Generate a new token at: https://twitchtokengenerator.com/")
             else:
                 logger.error(f"Error fetching channel ID: {e}")
@@ -147,7 +284,25 @@ class TwitchClient:
                 logger.debug(f"Fetched {len(viewers)} chatters from Helix API")
                 return viewers
             elif response.status_code == 401:
-                logger.warning("Could not fetch chatters list: Authentication failed. Ensure your token has the 'moderator:read:chatters' scope.")
+                logger.warning("Could not fetch chatters list: Authentication failed. Attempting to refresh token...")
+                # Try to refresh the token
+                if self.refresh_token and self.client_secret:
+                    if self._refresh_access_token():
+                        # Retry the request with new token
+                        try:
+                            headers = self._get_headers()
+                            response = requests.get(url, params=params, headers=headers, timeout=5)
+                            if response.status_code == 200:
+                                data = response.json()
+                                chatters_data = data.get("data", [])
+                                viewers = [chatter.get("user_login", "") for chatter in chatters_data if chatter.get("user_login")]
+                                logger.info(f"Successfully fetched {len(viewers)} chatters after token refresh")
+                                return viewers
+                        except Exception as retry_error:
+                            logger.error(f"Retry after token refresh failed: {retry_error}")
+                    else:
+                        logger.error("Token refresh failed")
+                logger.warning("Ensure your token has the 'moderator:read:chatters' scope.")
                 logger.warning("Generate a new token with this scope at: https://twitchtokengenerator.com/")
                 return []
             elif response.status_code == 403:
@@ -200,7 +355,23 @@ class TwitchClient:
             headers = self._get_headers()
             
             response = requests.get(url, params=params, headers=headers, timeout=5)
-            response.raise_for_status()
+            
+            # Handle 401 by refreshing token
+            if response.status_code == 401:
+                logger.warning("Stream status check failed (401). Attempting to refresh token...")
+                if self.refresh_token and self.client_secret:
+                    if self._refresh_access_token():
+                        # Retry with new token
+                        headers = self._get_headers()
+                        response = requests.get(url, params=params, headers=headers, timeout=5)
+                        response.raise_for_status()
+                    else:
+                        logger.error("Token refresh failed")
+                        return False
+                else:
+                    response.raise_for_status()
+            else:
+                response.raise_for_status()
             
             data = response.json()
             streams = data.get("data", [])

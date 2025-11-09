@@ -188,6 +188,8 @@ class ForeverStream:
             if self.ffmpeg_streamer.start_stream():
                 logger.info("FFmpeg stream started successfully")
                 self.stream_start_time = datetime.now()
+                # Set stream start time in viewer tracker
+                self.viewer_tracker.set_stream_start_time(self.stream_start_time)
             else:
                 logger.error("Failed to start FFmpeg stream")
                 raise RuntimeError("Failed to start FFmpeg stream")
@@ -203,6 +205,8 @@ class ForeverStream:
         
         # Initial status update
         self.update_steam_status()
+        # Wait a moment for viewers to be detected, then capture initial viewers
+        time.sleep(2)
         self.viewer_tracker.update_viewers()
         
         logger.info("Forever Stream is running. Press Ctrl+C to stop.")

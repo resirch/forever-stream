@@ -78,28 +78,71 @@ class ChatMonitor:
             # Create new event loop for this thread
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
-            try:
-                self.bot.run()
-            except Exception as e:
-                logger.error(f"Error in chat bot run: {e}")
-                import traceback
-                logger.error(traceback.format_exc())
-            finally:
-                # Clean up event loop
+            max_retries = 3
+            retry_count = 0
+            
+            while retry_count < max_retries and self.running:
                 try:
-                    pending = asyncio.all_tasks(loop)
-                    for task in pending:
-                        task.cancel()
-                    if pending:
-                        loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-                    loop.close()
-                except Exception as cleanup_error:
-                    logger.warning(f"Error cleaning up event loop: {cleanup_error}")
+                    # Reload token from Config in case it was refreshed
+                    token = Config.TWITCH_ACCESS_TOKEN
+                    if not token.startswith('oauth:'):
+                        token = f'oauth:{token}'
+                    
+                    # Update bot token if it changed
+                    if self.bot and hasattr(self.bot, '_token'):
+                        if self.bot._token != token:
+                            logger.info("Updating chat bot token from refreshed token")
+                            self.bot._token = token
+                    
+                    self.bot.run()
+                    break  # If run() completes normally, exit loop
+                except Exception as e:
+                    error_str = str(e).lower()
+                    # Check if it's an authentication error
+                    if 'authentication' in error_str or 'unauthorized' in error_str or '401' in error_str:
+                        logger.warning(f"Chat bot authentication error (attempt {retry_count + 1}/{max_retries}): {e}")
+                        # Try to refresh token using TwitchClient
+                        try:
+                            from .twitch_client import TwitchClient
+                            twitch_client = TwitchClient()
+                            if twitch_client.refresh_token and twitch_client.client_secret:
+                                logger.info("Attempting to refresh token for chat bot...")
+                                if twitch_client._refresh_access_token():
+                                    logger.info("Token refreshed, recreating chat bot...")
+                                    # Config.TWITCH_ACCESS_TOKEN was updated by _refresh_access_token
+                                    # Recreate bot with new token
+                                    self.bot = ChatBot(self.command_handler)
+                                    retry_count += 1
+                                    time.sleep(2)  # Wait before retry
+                                    continue
+                        except Exception as refresh_error:
+                            logger.error(f"Error refreshing token for chat bot: {refresh_error}")
+                    
+                    logger.error(f"Error in chat bot run: {e}")
+                    import traceback
+                    logger.error(traceback.format_exc())
+                    retry_count += 1
+                    if retry_count < max_retries:
+                        logger.info(f"Retrying chat bot in 5 seconds... ({retry_count}/{max_retries})")
+                        time.sleep(5)
+                    else:
+                        logger.error("Max retries reached for chat bot")
         except Exception as e:
             logger.error(f"Error in chat bot: {e}")
             import traceback
             logger.error(traceback.format_exc())
             self.running = False
+        finally:
+            # Clean up event loop
+            try:
+                pending = asyncio.all_tasks(loop)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                loop.close()
+            except Exception as cleanup_error:
+                logger.warning(f"Error cleaning up event loop: {cleanup_error}")
     
     def stop(self):
         """Stop the chat monitor."""

@@ -115,6 +115,7 @@ Create a `.env` file in the project root with the following variables:
 TWITCH_CLIENT_ID=your_twitch_client_id
 TWITCH_CLIENT_SECRET=your_twitch_client_secret
 TWITCH_ACCESS_TOKEN=your_oauth_token_without_oauth_prefix
+TWITCH_REFRESH_TOKEN=your_refresh_token (optional, enables automatic token refresh)
 TWITCH_CHANNEL_NAME=your_channel_name
 TWITCH_RTMP_KEY=your_rtmp_stream_key
 
@@ -145,9 +146,10 @@ TIMEZONE=America/Chicago
 
 2. **Generate OAuth Token:**
    - Go to https://twitchtokengenerator.com/
-   - Select scopes: `chat:read` (required)
+   - Select scopes: `chat:read`, `chat:edit`, `moderator:read:chatters` (required)
    - Click "Generate Token"
-   - Copy the token (without `oauth:` prefix)
+   - Copy the **Access Token** (without `oauth:` prefix) to `TWITCH_ACCESS_TOKEN`
+   - Copy the **Refresh Token** to `TWITCH_REFRESH_TOKEN` (optional but recommended for automatic token refresh)
 
 3. **Get RTMP Stream Key:**
    - Go to https://dashboard.twitch.tv/settings/stream
