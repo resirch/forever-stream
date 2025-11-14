@@ -134,13 +134,26 @@ class ForeverStream:
         """Main status update loop (runs every 60 seconds)."""
         logger.info("Starting status update loop")
         
+        # Wait for greetings to be enabled before starting viewer updates
+        # This ensures we don't detect/viewers before the stream is ready
         while not shutdown_flag.is_set():
             try:
+                # Check if greetings are enabled (wait up to 15 seconds)
+                greetings_enabled = False
+                for _ in range(15):
+                    if hasattr(self.viewer_tracker, 'greetings_enabled'):
+                        with self.viewer_tracker.greeting_lock:
+                            greetings_enabled = self.viewer_tracker.greetings_enabled
+                        if greetings_enabled:
+                            break
+                    time.sleep(1)
+                
                 # Update Steam status
                 self.update_steam_status()
                 
-                # Update viewers
-                self.viewer_tracker.update_viewers()
+                # Update viewers only if greetings are enabled
+                if greetings_enabled:
+                    self.viewer_tracker.update_viewers()
                 
                 # Check if restart is needed
                 self.check_restart_needed()
@@ -170,6 +183,9 @@ class ForeverStream:
         logger.info("Overlay server thread started")
         time.sleep(6)  # Give server more time to fully start and bind to port
         
+        # Start global audio routing monitor (runs regardless of browser status)
+        self._start_audio_routing_monitor()
+        
         # Launch browser to display overlay
         try:
             from .launch_browser import launch_overlay_browser
@@ -184,6 +200,89 @@ class ForeverStream:
             logger.error(f"Error launching browser: {e}")
             import traceback
             logger.error(traceback.format_exc())
+    
+    def _start_audio_routing_monitor(self):
+        """Start a background thread to continuously route all audio to stream_sink."""
+        import subprocess
+        
+        def route_audio_streams():
+            """Continuously route all sink inputs to stream_sink."""
+            logger.info("Starting global audio routing monitor - will route all audio to stream_sink")
+            check_count = 0
+            while True:
+                try:
+                    # Get list of sink inputs
+                    result = subprocess.run(
+                        ['pactl', 'list', 'short', 'sink-inputs'],
+                        capture_output=True,
+                        text=True,
+                        timeout=2
+                    )
+                    if result.returncode == 0:
+                        sink_inputs = [line.strip() for line in result.stdout.split('\n') if line.strip()]
+                        if sink_inputs:
+                            logger.debug(f"Found {len(sink_inputs)} sink input(s)")
+                        # Move all sink inputs to stream_sink
+                        for line in sink_inputs:
+                            parts = line.split('\t')
+                            if len(parts) >= 2:
+                                sink_input_id = parts[0]
+                                # Get detailed info to find current sink
+                                try:
+                                    info_result = subprocess.run(
+                                        ['pactl', 'list', 'sink-inputs'],
+                                        capture_output=True,
+                                        text=True,
+                                        timeout=2
+                                    )
+                                    # Find the sink for this input
+                                    current_section = False
+                                    current_sink = None
+                                    sink_input_found = False
+                                    app_name = None
+                                    for info_line in info_result.stdout.split('\n'):
+                                        if f'Sink Input #{sink_input_id}' in info_line:
+                                            current_section = True
+                                            sink_input_found = True
+                                        elif current_section and 'Sink:' in info_line:
+                                            current_sink = info_line.split('Sink:')[1].strip()
+                                        elif current_section and 'application.name' in info_line:
+                                            app_name = info_line.split('=')[1].strip().strip('"')
+                                        elif current_section and 'Sink Input #' in info_line and sink_input_id not in info_line:
+                                            break
+                                    
+                                    # Move to stream_sink if not already there
+                                    if sink_input_found and current_sink and 'stream_sink' not in current_sink:
+                                        move_result = subprocess.run(
+                                            ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
+                                            capture_output=True,
+                                            timeout=2
+                                        )
+                                        if move_result.returncode == 0:
+                                            logger.info(f"Routed sink input {sink_input_id} ({app_name or 'unknown'}) to stream_sink (was: {current_sink})")
+                                except Exception as e:
+                                    logger.debug(f"Error getting sink info for {sink_input_id}: {e}")
+                                    # Fallback: just try to move it
+                                    move_result = subprocess.run(
+                                        ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
+                                        capture_output=True,
+                                        timeout=2
+                                    )
+                                    if move_result.returncode == 0:
+                                        logger.info(f"Routed sink input {sink_input_id} to stream_sink (fallback method)")
+                    else:
+                        # Log periodically if no sink inputs found
+                        check_count += 1
+                        if check_count % 30 == 0:  # Every 60 seconds
+                            logger.debug("Audio routing monitor: No sink inputs found (this is normal if no audio is playing)")
+                except Exception as e:
+                    logger.debug(f"Error in audio routing monitor: {e}")
+                time.sleep(2)  # Check every 2 seconds
+        
+        # Start audio routing thread
+        audio_routing_thread = threading.Thread(target=route_audio_streams, daemon=True)
+        audio_routing_thread.start()
+        logger.info("Global audio routing monitor started")
     
     def run(self):
         """Run the main application."""
@@ -219,11 +318,17 @@ class ForeverStream:
         
         # Initial status update
         self.update_steam_status()
+        
+        logger.info("Forever Stream is running. Press Ctrl+C to stop.")
+        
+        # Wait 30 seconds after stream is running, then enable greetings
+        time.sleep(30)
+        self.viewer_tracker.enable_greetings()
+        
+        # Now start detecting and queuing viewers (after greetings are enabled)
         # Wait a moment for viewers to be detected, then capture initial viewers
         time.sleep(2)
         self.viewer_tracker.update_viewers()
-        
-        logger.info("Forever Stream is running. Press Ctrl+C to stop.")
         
         # Wait for shutdown signal
         try:
@@ -237,6 +342,9 @@ class ForeverStream:
     
     def cleanup(self):
         """Cleanup on shutdown."""
+        # Stop greeting processor thread
+        if hasattr(self, 'viewer_tracker'):
+            self.viewer_tracker.stop_greeting_processor()
         logger.info("Cleaning up...")
         shutdown_flag.set()
         

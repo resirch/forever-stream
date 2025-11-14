@@ -343,6 +343,54 @@ class TwitchClient:
             logger.debug(f"Error fetching viewers from TMI endpoint: {e}")
             return []
     
+    def get_user_profile_picture(self, username: str):
+        """
+        Get user profile picture URL from Twitch API.
+        
+        Args:
+            username: Twitch username (login name)
+            
+        Returns:
+            str: Profile picture URL, or None if not found
+        """
+        try:
+            url = f"{self.BASE_URL}/users"
+            params = {"login": username}
+            headers = self._get_headers()
+            
+            response = requests.get(url, params=params, headers=headers, timeout=5)
+            
+            # Handle 401 by refreshing token
+            if response.status_code == 401:
+                logger.warning("User profile picture fetch failed (401). Attempting to refresh token...")
+                if self.refresh_token and self.client_secret:
+                    if self._refresh_access_token():
+                        # Retry with new token
+                        headers = self._get_headers()
+                        response = requests.get(url, params=params, headers=headers, timeout=5)
+                        response.raise_for_status()
+                    else:
+                        logger.error("Token refresh failed")
+                        return None
+                else:
+                    response.raise_for_status()
+            else:
+                response.raise_for_status()
+            
+            data = response.json()
+            users = data.get("data", [])
+            
+            if users and len(users) > 0:
+                profile_image_url = users[0].get("profile_image_url", "")
+                return profile_image_url if profile_image_url else None
+            else:
+                logger.debug(f"User {username} not found")
+                return None
+                
+        except requests.exceptions.RequestException as e:
+            logger.debug(f"Error fetching profile picture for {username}: {e}")
+            return None
+    
     def is_stream_live(self):
         """Check if the stream is currently live."""
         channel_id = self.get_channel_id()

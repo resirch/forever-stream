@@ -42,9 +42,23 @@ class FFmpegStreamer:
             logger.error("RTMP URL not configured, cannot start stream")
             return False
         
+        # Check if PulseAudio is available for audio capture
+        audio_available = False
+        try:
+            # Try to list PulseAudio sources to check if it's running
+            result = subprocess.run(
+                ['pactl', 'list', 'short', 'sources'],
+                capture_output=True,
+                timeout=2
+            )
+            if result.returncode == 0 and result.stdout:
+                audio_available = True
+                logger.info("PulseAudio detected - audio capture enabled")
+        except Exception as e:
+            logger.debug(f"PulseAudio check failed: {e}")
+        
         # FFmpeg command to stream the X11 display (which shows the overlay)
         # This captures the Xvfb display and streams it to Twitch
-        # Start with video-only (audio is optional and often not available in containers)
         # Use -video_size to specify the exact capture area
         ffmpeg_cmd = [
             'ffmpeg',
@@ -52,6 +66,75 @@ class FFmpegStreamer:
             '-video_size', '1920x1080',  # Video size to capture
             '-framerate', '30',  # Frame rate
             '-i', ':99.0+0,0',  # Display :99 at position 0,0 (top-left corner)
+        ]
+        
+        # Add audio input if PulseAudio is available
+        if audio_available:
+            # Try to capture from stream_sink monitor (created in start.sh)
+            # This captures all audio routed to the null sink
+            try:
+                monitor_result = subprocess.run(
+                    ['pactl', 'list', 'short', 'sources'],
+                    capture_output=True,
+                    text=True,
+                    timeout=2
+                )
+                if monitor_result.returncode == 0:
+                    # Look for stream_sink.monitor first (our null sink)
+                    monitor_source = None
+                    for line in monitor_result.stdout.split('\n'):
+                        if 'stream_sink.monitor' in line:
+                            monitor_source = line.split()[1]
+                            break
+                    
+                    if monitor_source:
+                        ffmpeg_cmd.extend([
+                            '-f', 'pulse',
+                            '-i', monitor_source,
+                            '-ac', '2',  # Ensure stereo
+                        ])
+                        logger.info(f"Using PulseAudio monitor source: {monitor_source}")
+                    else:
+                        # Fallback: try to find monitor of default sink
+                        result = subprocess.run(
+                            ['pactl', 'get-default-sink'],
+                            capture_output=True,
+                            text=True,
+                            timeout=2
+                        )
+                        if result.returncode == 0:
+                            default_sink = result.stdout.strip()
+                            for line in monitor_result.stdout.split('\n'):
+                                if default_sink in line and 'monitor' in line:
+                                    monitor_source = line.split()[1]
+                                    ffmpeg_cmd.extend([
+                                        '-f', 'pulse',
+                                        '-i', monitor_source,
+                                    ])
+                                    logger.info(f"Using PulseAudio monitor source: {monitor_source}")
+                                    break
+                            else:
+                                # Final fallback to default
+                                ffmpeg_cmd.extend([
+                                    '-f', 'pulse',
+                                    '-i', 'default',
+                                ])
+                                logger.info("Using PulseAudio default source")
+                        else:
+                            ffmpeg_cmd.extend([
+                                '-f', 'pulse',
+                                '-i', 'default',
+                            ])
+                            logger.info("Using PulseAudio default source (fallback)")
+            except Exception as e:
+                logger.warning(f"Could not detect PulseAudio monitor, using default: {e}")
+                ffmpeg_cmd.extend([
+                    '-f', 'pulse',
+                    '-i', 'default',
+                ])
+        
+        # Video encoding settings
+        ffmpeg_cmd.extend([
             '-c:v', 'libx264',  # Video codec
             '-preset', 'veryfast',  # Encoding preset
             '-tune', 'zerolatency',  # Low latency tuning
@@ -61,13 +144,25 @@ class FFmpegStreamer:
             '-g', '60',  # GOP size (keyframe interval)
             '-pix_fmt', 'yuv420p',  # Pixel format for compatibility
             '-vf', 'scale=1920:1080',  # Ensure output is exactly 1920x1080
+        ])
+        
+        # Audio encoding settings (if audio is available)
+        if audio_available:
+            ffmpeg_cmd.extend([
+                '-c:a', 'aac',  # Audio codec
+                '-b:a', '128k',  # Audio bitrate
+                '-ar', '44100',  # Sample rate
+                '-ac', '2',  # Stereo
+            ])
+            logger.info("Streaming with video and audio")
+        else:
+            logger.info("Streaming video-only (PulseAudio not available)")
+        
+        # Output format
+        ffmpeg_cmd.extend([
             '-f', 'flv',  # Output format
             self.rtmp_url
-        ]
-        
-        # Skip audio in containers - PulseAudio is often not available/running
-        # Video-only streaming works fine for this use case
-        logger.info("Streaming video-only (audio not available in container)")
+        ])
         
         try:
             logger.info(f"Starting FFmpeg stream to {self.rtmp_url}")

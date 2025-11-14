@@ -28,6 +28,13 @@ def index():
     return send_from_directory(overlays_dir, 'index.html')
 
 
+@app.route('/assets/<path:filename>')
+def serve_assets(filename):
+    """Serve static assets from the assets directory."""
+    assets_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'assets')
+    return send_from_directory(assets_dir, filename)
+
+
 @socketio.on('connect')
 def handle_connect():
     """Handle client connection."""
@@ -52,9 +59,12 @@ def update_steam_status(status_data):
     logger.debug(f"Steam status updated: {status_data}")
 
 
-def notify_viewer_join(username):
+def notify_viewer_join(username, profile_picture=None):
     """Notify overlay of a new viewer joining."""
-    socketio.emit('viewer_join', {'username': username})
+    data = {'username': username}
+    if profile_picture:
+        data['profile_picture'] = profile_picture
+    socketio.emit('viewer_join', data)
     logger.info(f"Viewer join notification sent: {username}")
 
 

@@ -6,13 +6,14 @@ A headless Twitch streaming system that runs 24/7 on a VPS, automatically greeti
 
 This application creates an automated Twitch stream that:
 - Displays a web-based overlay with real-time information
-- Greets viewers when they join with a fade-in animation
+- Greets viewers when they join with a fade-in animation and sound
 - Tracks and logs recent viewers
 - Shows Steam online/offline status
 - Displays a clock (configurable timezone)
 - Handles `!ping` chat command with Discord webhook notifications
 - Automatically restarts the stream every 24 hours to prevent Twitch from taking it down
 - Streams using FFmpeg, capturing the X11 display where the overlay browser is rendered
+- Captures and streams audio from the greeting sound system
 
 ## Architecture
 
@@ -54,7 +55,9 @@ This application creates an automated Twitch stream that:
    - Detects new viewer joins
    - Logs viewers to `logs/viewer.log`
    - Maintains recent viewers list
-   - Skips greeting for initial viewers and viewers joining within first 60 seconds
+   - Queues and processes viewer greetings with 10-second delays
+   - Plays greeting sound through system audio for stream capture
+   - Converts MP3 to WAV and uses PulseAudio to route sound to stream
 
 8. **Steam Client** (`src/steam_client.py`)
    - Queries Steam API for user online status
@@ -81,7 +84,10 @@ This application creates an automated Twitch stream that:
 
 3. **Viewer Interaction:**
    - When a viewer joins, the viewer tracker detects it
-   - Overlay shows greeting animation
+   - Greeting is queued and processed after a 10-second delay (to prevent spam)
+   - Overlay shows greeting animation with viewer's username and profile picture
+   - Greeting sound plays both in the browser overlay and through system audio
+   - System audio is routed to `stream_sink` and captured by the stream
    - Viewer is logged to `logs/viewer.log`
    - Recent viewers list updates
 
@@ -227,6 +233,8 @@ forever-stream/
 │   └── start.sh            # Container startup script
 ├── overlays/               # Overlay frontend
 │   └── index.html          # Overlay HTML/CSS/JS
+├── assets/                 # Static assets
+│   └── sound.mp3           # Greeting sound file (MP3 format)
 ├── logs/                   # Application logs
 │   ├── app.log            # Main application log
 │   └── viewer.log         # Viewer join log
@@ -245,7 +253,7 @@ forever-stream/
 - **Steam Status** (Top Left): Green/red dot with online/offline status
 - **Clock** (Top Right): Current time in configured timezone
 - **Ping Cooldown Timer** (Top Center): Shows when `!ping` is on cooldown
-- **Greeting** (Center): Fades in when viewer joins, fades out after 20 seconds
+- **Greeting** (Center): Fades in when viewer joins with username and profile picture, plays greeting sound, fades out after 20 seconds
 - **Recent Viewers** (Bottom Right): List of 10 most recent viewers
 - **Notification** (Bottom Center): Message about 24-hour auto-restart
 
@@ -272,6 +280,15 @@ forever-stream/
 - Check overlay server logs: `sudo docker-compose logs | grep overlay`
 - Verify Firefox launched: `sudo docker-compose logs | grep firefox`
 - Check Xvfb is running: `sudo docker-compose exec forever-stream ps aux | grep Xvfb`
+
+### Audio Not Working on Stream
+
+- Check if PulseAudio is running: `sudo docker-compose exec forever-stream pulseaudio --check`
+- Verify stream_sink exists: `sudo docker-compose exec forever-stream pactl list short sinks | grep stream_sink`
+- Check if stream started with audio: Look for "Streaming with video and audio" in logs (not "video-only")
+- Verify greeting sound file exists: `sudo docker-compose exec forever-stream ls -la /app/assets/sound.mp3`
+- Check sound playback logs: `sudo docker-compose logs | grep -E "(Attempting to play|Greeting sound|Converting|Playing WAV)"`
+- If PulseAudio fails to start, the stream will run in video-only mode and won't capture audio
 
 ### 401 Twitch API Errors
 
@@ -334,7 +351,40 @@ sudo docker-compose up -d
 - Uses FFmpeg with `x11grab` to capture X11 display
 - Streams directly to Twitch RTMP endpoint
 - Video: H.264, 1920x1080, 30fps, 2500k bitrate
-- Audio: Not included (video-only streaming)
+- Audio: AAC, 128k bitrate, 44100Hz, stereo
+- Audio is captured from PulseAudio `stream_sink.monitor` which routes all system audio
+
+### Audio System
+
+The application uses PulseAudio for audio routing and capture:
+
+1. **PulseAudio Setup** (in `scripts/start.sh`):
+   - PulseAudio starts in daemon mode
+   - Creates a null sink named `stream_sink` for audio routing
+   - Sets `stream_sink` as the default audio sink
+   - All audio routed to `stream_sink` is captured by the stream
+
+2. **Greeting Sound Playback**:
+   - When a viewer joins, the greeting sound (`assets/sound.mp3`) is played
+   - The sound plays in two places:
+     - **Browser overlay**: HTML5 audio element plays the MP3 directly in the browser
+     - **System audio**: For stream capture, the MP3 is converted to WAV format using FFmpeg, then played through PulseAudio's `paplay` command directly to `stream_sink`
+   - The stream captures audio from `stream_sink.monitor`, ensuring the greeting sound is included in the stream
+   - Volume is set to 20% to match the overlay volume
+
+3. **Audio Routing Flow**:
+   ```
+   Viewer Joins → play_greeting_sound() called
+   → MP3 converted to WAV (FFmpeg)
+   → WAV played to stream_sink (paplay)
+   → stream_sink.monitor captured by FFmpeg streamer
+   → Audio included in Twitch stream
+   ```
+
+4. **Requirements**:
+   - PulseAudio must be running before the stream starts
+   - `stream_sink` must exist before audio capture begins
+   - If PulseAudio isn't available, the stream starts in video-only mode
 
 ### Display System
 

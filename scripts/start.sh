@@ -19,6 +19,36 @@ sleep 2
 
 export DISPLAY=:99
 
+# Start PulseAudio for audio capture
+echo "Starting PulseAudio..."
+# Set PulseAudio environment variables
+export PULSE_RUNTIME_PATH=/tmp/pulse-runtime
+mkdir -p $PULSE_RUNTIME_PATH
+export PULSE_STATE_PATH=/tmp/pulse-state
+mkdir -p $PULSE_STATE_PATH
+
+# Start PulseAudio in daemon mode
+pulseaudio --start --system=false --disallow-exit --exit-idle-time=-1 --log-target=syslog &
+PULSEAUDIO_PID=$!
+sleep 3
+
+# Verify PulseAudio is running
+if ! pulseaudio --check; then
+    echo "Warning: PulseAudio failed to start, continuing without audio"
+else
+    echo "PulseAudio started successfully"
+    # Create a null sink for capturing all audio
+    pactl load-module module-null-sink sink_name=stream_sink sink_properties=device.description="Stream_Sink" || true
+    # Set it as default so all applications (including browser) use it
+    pactl set-default-sink stream_sink || true
+    # Verify stream_sink was created
+    if pactl list short sinks | grep -q stream_sink; then
+        echo "Audio routing configured: stream_sink created and set as default"
+    else
+        echo "Warning: stream_sink may not have been created properly"
+    fi
+fi
+
 # Start a window manager (fluxbox) to manage browser windows
 echo "Starting window manager..."
 fluxbox &
@@ -34,6 +64,8 @@ python3 -m src.main
 # Cleanup on exit
 cleanup() {
     echo "Shutting down..."
+    pulseaudio --kill 2>/dev/null || true
+    kill $PULSEAUDIO_PID 2>/dev/null || true
     kill $FLUXBOX_PID 2>/dev/null || true
     kill $XVFB_PID 2>/dev/null || true
     exit 0
