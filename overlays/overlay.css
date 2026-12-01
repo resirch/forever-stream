@@ -1,0 +1,258 @@
+@font-face {
+    font-family: 'Roobert';
+    src: local('Roobert'), local('Roobert-Regular');
+}
+
+:root {
+    --base: #0e0e10;
+    --dim: 0.25;
+    --bar-color: #0e0e10;
+    --line-color: #35353b;
+    --line-width: 2px;
+    --top-height: 96px;
+    --bottom-height: 110px;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100vw;
+    height: 100vh;
+    background: #0e0e10;
+    overflow: hidden;
+    font-family: 'Roobert', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    color: #efeff1;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.viewport {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    flex-shrink: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: var(--bar-color);
+}
+
+/* Bars, separated from the banner by Twitch-style divider lines */
+.bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    background: var(--bar-color);
+}
+
+.top-bar {
+    height: var(--top-height);
+    justify-content: space-between;
+    /* Right padding keeps the clock clear of Twitch's LIVE badge in the top-right corner. */
+    padding: 0 150px 0 48px;
+    border-bottom: var(--line-width) solid var(--line-color);
+}
+
+.bottom-bar {
+    height: var(--bottom-height);
+    justify-content: center;
+    border-top: var(--line-width) solid var(--line-color);
+}
+
+.bar-left,
+.bar-right {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+}
+
+.status-label {
+    font-size: 32px;
+    font-weight: 700;
+}
+
+.status-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #71717a;
+    align-self: center;
+}
+
+.status-dot.online {
+    background: #00b85c;
+}
+
+.top-bar .muted {
+    font-size: 24px;
+}
+
+.clock-time {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.top-bar .clock-time {
+    font-size: 34px;
+}
+
+.muted {
+    color: #adadb8;
+}
+
+.footer {
+    font-size: 24px;
+    color: #adadb8;
+}
+
+/* Middle panel holding the banner */
+.middle {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.banner {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--base);
+}
+
+.banner-gradient {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.mode-image .banner-gradient,
+.mode-video .banner-gradient,
+.mode-solid .banner-gradient {
+    display: none;
+}
+
+.banner-media {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    will-change: transform;
+}
+
+.banner-dim {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    opacity: var(--dim);
+}
+
+/* Optional status card (modeled on Twitch's offline card) */
+.card {
+    position: absolute;
+    top: 50%;
+    width: 600px;
+    min-height: 300px;
+    padding: 40px 44px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    background: rgba(24, 24, 27, 0.96);
+    border: var(--line-width) solid var(--line-color);
+    border-radius: 8px;
+    transform: translateY(-50%);
+}
+
+.card.pos-left { left: 140px; }
+.card.pos-center { left: 50%; transform: translate(-50%, -50%); }
+.card.pos-right { right: 140px; }
+
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 3px 10px;
+    border-radius: 4px;
+    background: #efeff1;
+    color: #0e0e10;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.status-pill .status-dot {
+    width: 10px;
+    height: 10px;
+}
+
+.card-title {
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.card-bottom {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.card-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    color: #adadb8;
+}
+
+.card-row .clock-time {
+    color: #efeff1;
+    font-weight: 600;
+}
+
+/* Greeting */
+.greeting {
+    position: absolute;
+    left: 50%;
+    bottom: 48px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 16px 28px 16px 18px;
+    background: rgba(24, 24, 27, 0.96);
+    border: var(--line-width) solid var(--line-color);
+    border-radius: 8px;
+    font-size: 30px;
+    opacity: 0;
+    transform: translate(-50%, 20px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.greeting.visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+.greeting-avatar {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    object-fit: cover;
+}

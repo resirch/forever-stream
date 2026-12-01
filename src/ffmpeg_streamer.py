@@ -1,4 +1,5 @@
 """FFmpeg-based streaming solution (alternative to OBS WebSocket for ARM64)."""
+import os
 import subprocess
 import logging
 import time
@@ -32,6 +33,19 @@ class FFmpegStreamer:
         """Check if currently streaming."""
         return self.process is not None and self.process.poll() is None
     
+    def _has_zscale(self):
+        """Check if FFmpeg has libzimg's zscale filter (much faster than swscale on ARM64)."""
+        try:
+            result = subprocess.run(
+                ['ffmpeg', '-hide_banner', '-filters'],
+                capture_output=True,
+                text=True,
+                timeout=3
+            )
+            return result.returncode == 0 and ' zscale ' in result.stdout
+        except Exception:
+            return False
+
     def start_stream(self):
         """Start streaming using FFmpeg."""
         if self.is_streaming():
@@ -62,7 +76,9 @@ class FFmpegStreamer:
         # Use -video_size to specify the exact capture area
         ffmpeg_cmd = [
             'ffmpeg',
+            '-thread_queue_size', '512',
             '-f', 'x11grab',  # Capture X11 display
+            '-draw_mouse', '0',  # Never capture X11 cursor
             '-video_size', '1920x1080',  # Video size to capture
             '-framerate', '30',  # Frame rate
             '-i', ':99.0+0,0',  # Display :99 at position 0,0 (top-left corner)
@@ -72,6 +88,7 @@ class FFmpegStreamer:
         if audio_available:
             # Try to capture from stream_sink monitor (created in start.sh)
             # This captures all audio routed to the null sink
+            monitor_source = 'default'
             try:
                 monitor_result = subprocess.run(
                     ['pactl', 'list', 'short', 'sources'],
@@ -81,18 +98,14 @@ class FFmpegStreamer:
                 )
                 if monitor_result.returncode == 0:
                     # Look for stream_sink.monitor first (our null sink)
-                    monitor_source = None
+                    found = None
                     for line in monitor_result.stdout.split('\n'):
                         if 'stream_sink.monitor' in line:
-                            monitor_source = line.split()[1]
+                            found = line.split()[1]
                             break
                     
-                    if monitor_source:
-                        ffmpeg_cmd.extend([
-                            '-f', 'pulse',
-                            '-i', monitor_source,
-                            '-ac', '2',  # Ensure stereo
-                        ])
+                    if found:
+                        monitor_source = found
                         logger.info(f"Using PulseAudio monitor source: {monitor_source}")
                     else:
                         # Fallback: try to find monitor of default sink
@@ -107,43 +120,39 @@ class FFmpegStreamer:
                             for line in monitor_result.stdout.split('\n'):
                                 if default_sink in line and 'monitor' in line:
                                     monitor_source = line.split()[1]
-                                    ffmpeg_cmd.extend([
-                                        '-f', 'pulse',
-                                        '-i', monitor_source,
-                                    ])
                                     logger.info(f"Using PulseAudio monitor source: {monitor_source}")
                                     break
                             else:
-                                # Final fallback to default
-                                ffmpeg_cmd.extend([
-                                    '-f', 'pulse',
-                                    '-i', 'default',
-                                ])
                                 logger.info("Using PulseAudio default source")
                         else:
-                            ffmpeg_cmd.extend([
-                                '-f', 'pulse',
-                                '-i', 'default',
-                            ])
                             logger.info("Using PulseAudio default source (fallback)")
             except Exception as e:
                 logger.warning(f"Could not detect PulseAudio monitor, using default: {e}")
-                ffmpeg_cmd.extend([
-                    '-f', 'pulse',
-                    '-i', 'default',
-                ])
+
+            ffmpeg_cmd.extend([
+                '-thread_queue_size', '512',
+                '-f', 'pulse',
+                '-i', monitor_source,
+            ])
         
-        # Video encoding settings
+        # Video encoding settings.
+        # On ARM64, swscale's bgr0 -> yuv420p conversion is single-threaded and caps
+        # around ~21fps at 1080p. libzimg's zscale hits full 30fps cleanly.
+        vf = 'zscale=m=709:r=limited,format=yuv420p' if self._has_zscale() else 'scale=1920:1080,format=yuv420p'
         ffmpeg_cmd.extend([
+            '-vf', vf,
             '-c:v', 'libx264',  # Video codec
             '-preset', 'veryfast',  # Encoding preset
             '-tune', 'zerolatency',  # Low latency tuning
             '-b:v', '2500k',  # Video bitrate
             '-maxrate', '2500k',  # Max bitrate
-            '-bufsize', '2500k',  # Buffer size
-            '-g', '60',  # GOP size (keyframe interval)
-            '-pix_fmt', 'yuv420p',  # Pixel format for compatibility
-            '-vf', 'scale=1920:1080',  # Ensure output is exactly 1920x1080
+            '-bufsize', '5000k',  # 2x maxrate buffer (matches 2s GOP for Twitch)
+            '-g', '60',  # GOP size (keyframe interval, 2s at 30fps)
+            '-r', '30',  # Constant 30fps output
+            '-vsync', 'cfr',
+            '-color_primaries', 'bt709',
+            '-color_trc', 'bt709',
+            '-colorspace', 'bt709',
         ])
         
         # Audio encoding settings (if audio is available)
@@ -164,6 +173,11 @@ class FFmpegStreamer:
             self.rtmp_url
         ])
         
+        # PulseAudio's module-null-sink monitor defaults to a 2000ms buffer when idle,
+        # which makes FFmpeg stall for ~2s waiting for audio chunks and then burst-catch up.
+        ffmpeg_env = os.environ.copy()
+        ffmpeg_env.setdefault('PULSE_LATENCY_MSEC', '30')
+
         try:
             logger.info(f"Starting FFmpeg stream to {self.rtmp_url}")
             logger.info(f"FFmpeg command: {' '.join(ffmpeg_cmd)}")
@@ -172,6 +186,7 @@ class FFmpegStreamer:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,  # Combine stderr with stdout
                 stdin=subprocess.PIPE,
+                env=ffmpeg_env,
                 universal_newlines=True,
                 bufsize=1
             )
@@ -184,7 +199,7 @@ class FFmpegStreamer:
                         if line:
                             line = line.strip()
                             # Log important FFmpeg messages
-                            if any(keyword in line.lower() for keyword in ['error', 'failed', 'connection', 'rtmp', 'streaming']):
+                            if any(keyword in line.lower() for keyword in ['error', 'failed', 'connection', 'rtmp', 'streaming', 'blocking']):
                                 logger.info(f"FFmpeg: {line}")
                             # Log first few lines to see startup
                             elif 'ffmpeg version' in line or 'configuration:' in line or 'libav' in line:
@@ -220,7 +235,7 @@ class FFmpegStreamer:
             logger.info("Stopping FFmpeg stream...")
             # Send 'q' to FFmpeg to quit gracefully
             if self.process.stdin:
-                self.process.stdin.write(b'q\n')
+                self.process.stdin.write('q\n')
                 self.process.stdin.flush()
             
             # Wait for process to terminate (with timeout)
