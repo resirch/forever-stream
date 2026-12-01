@@ -5,8 +5,9 @@ A headless Twitch streaming system that runs 24/7 on a VPS, automatically greeti
 ## Overview
 
 This application creates an automated Twitch stream that:
-- Displays a web-based overlay with real-time information
-- Greets viewers when they join with a fade-in animation and sound
+- Displays an animated Twitch-style offline screen with a customizable banner
+- Includes a web editor (`/admin`) for the banner and status card, with live preview and media uploads
+- Greets viewers when they join with a small card and sound
 - Tracks and logs recent viewers
 - Shows Steam online/offline status
 - Displays a clock (configurable timezone)
@@ -138,6 +139,8 @@ DISCORD_WEBHOOK_URL=your_discord_webhook_url
 # Overlay Server (optional, defaults shown)
 OVERLAY_SERVER_HOST=0.0.0.0
 OVERLAY_SERVER_PORT=8080
+WEBUI_PASSWORD=optional_password_to_protect_admin_webui
+MAX_UPLOAD_SIZE_MB=25
 
 # Timezone (optional, defaults to America/Chicago)
 TIMEZONE=America/Chicago
@@ -220,7 +223,8 @@ forever-stream/
 ├── src/                    # Python source code
 │   ├── __init__.py
 │   ├── main.py             # Main application orchestrator
-│   ├── overlay_server.py   # Flask server for overlay
+│   ├── overlay_server.py   # Flask server for overlay, editor, and API
+│   ├── profile_config.py   # Overlay settings defaults, validation, and storage
 │   ├── ffmpeg_streamer.py  # FFmpeg streaming handler
 │   ├── launch_browser.py   # Browser launcher
 │   ├── twitch_client.py    # Twitch API client (with token refresh)
@@ -231,8 +235,14 @@ forever-stream/
 │   └── config.py           # Configuration loader
 ├── scripts/                # Shell scripts
 │   └── start.sh            # Container startup script
-├── overlays/               # Overlay frontend
-│   └── index.html          # Overlay HTML/CSS/JS
+├── overlays/               # Overlay and editor
+│   ├── index.html          # 1920x1080 offline screen overlay
+│   ├── overlay.css         # Overlay styles and animations
+│   ├── overlay.js          # Overlay Socket.IO client
+│   ├── admin.html          # Editor (/admin)
+│   ├── admin.css           # Editor styles
+│   ├── admin.js            # Editor logic and live preview
+│   └── data/               # Saved settings and uploaded media (runtime)
 ├── assets/                 # Static assets
 │   └── sound.mp3           # Greeting sound file (MP3 format)
 ├── logs/                   # Application logs
@@ -248,14 +258,21 @@ forever-stream/
 
 ## Features
 
-### Overlay Elements
+### Overlay
 
-- **Steam Status** (Top Left): Green/red dot with online/offline status
-- **Clock** (Top Right): Current time in configured timezone
-- **Ping Cooldown Timer** (Top Center): Shows when `!ping` is on cooldown
-- **Greeting** (Center): Fades in when viewer joins with username and profile picture, plays greeting sound, fades out after 20 seconds
-- **Recent Viewers** (Bottom Right): List of 10 most recent viewers
-- **Notification** (Bottom Center): Message about 24-hour auto-restart
+The overlay is styled like Twitch's offline screen and split into panels with the same thin divider lines Twitch uses on the page:
+
+- **Top bar**: Steam online/offline, a short line of text for each state, the `!ping` cooldown while it is active, and your local time. The right side is kept clear for Twitch's LIVE badge.
+- **Animated banner**: Fills the middle panel. Either a slowly drifting two-color gradient, an uploaded image or GIF, a looping MP4/WebM, or a solid color. Motion (drift, slow zoom, pan, none), speed, and darkening are adjustable.
+- **Bottom bar**: One line of text (the restart notice by default). It sits under Twitch's player controls, so the hover gradient and controls land on a dark strip instead of over the banner. Twitch draws those controls in the viewer's browser, so the stream cannot hide them.
+- **Status card** (optional): The same status and clock as a card over the banner.
+- **Greeting**: A small card with the viewer's name and avatar when someone joins, plus the greeting sound.
+
+Bar heights, colors, and divider width are adjustable in the editor.
+
+### Editor
+
+Open `http://<host>:8080/admin` (also `/webui`, `/editor`, `/studio`, `/customize`) to change the layout, banner, status text, greeting, and footer with a live preview. Saving pushes the change to the stream immediately. Settings and uploads are stored in `overlays/data/`. Set `WEBUI_PASSWORD` to require a password.
 
 ### Chat Commands
 

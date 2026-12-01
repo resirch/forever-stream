@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forever Stream Editor</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="/overlays/admin.css">
+</head>
+<body>
+    <div id="authModal" class="auth-modal hidden">
+        <form id="authForm" class="auth-card">
+            <h2>Forever Stream Editor</h2>
+            <input id="authPassword" type="password" placeholder="Password" autocomplete="current-password" required>
+            <div id="authError" class="auth-error hidden"></div>
+            <button type="submit" class="btn btn-primary">Unlock</button>
+        </form>
+    </div>
+
+    <header class="topbar">
+        <div class="topbar-left">
+            <strong>Forever Stream Editor</strong>
+            <span id="dirtyBadge" class="dirty-badge hidden">Unsaved</span>
+        </div>
+        <div class="topbar-right">
+            <button id="resetBtn" type="button" class="btn">Reset</button>
+            <a href="/" target="_blank" rel="noopener" class="btn">Open overlay</a>
+            <button id="saveBtn" type="button" class="btn btn-primary">Save</button>
+        </div>
+    </header>
+
+    <div class="layout">
+        <aside class="sidebar">
+            <section class="group">
+                <h3>Layout</h3>
+                <label class="check"><input type="checkbox" data-path="layout.topBar"> Top bar (status and clock)</label>
+                <label class="field">
+                    <span>Top bar height <em data-display="layout.topHeight" data-suffix="px"></em></span>
+                    <input type="range" min="48" max="240" step="2" data-path="layout.topHeight" data-type="number">
+                </label>
+                <label class="check"><input type="checkbox" data-path="layout.bottomBar"> Bottom bar (under Twitch's player controls)</label>
+                <label class="field">
+                    <span>Bottom bar height <em data-display="layout.bottomHeight" data-suffix="px"></em></span>
+                    <input type="range" min="48" max="240" step="2" data-path="layout.bottomHeight" data-type="number">
+                </label>
+                <div class="colors">
+                    <label class="field"><span>Bar color</span><input type="color" data-path="layout.barColor"></label>
+                    <label class="field"><span>Divider color</span><input type="color" data-path="layout.lineColor"></label>
+                </div>
+                <label class="field">
+                    <span>Divider width <em data-display="layout.lineWidth" data-suffix="px"></em></span>
+                    <input type="range" min="0" max="6" step="1" data-path="layout.lineWidth" data-type="number">
+                </label>
+            </section>
+
+            <section class="group">
+                <h3>Banner</h3>
+                <label class="field">
+                    <span>Type</span>
+                    <select data-path="banner.mode">
+                        <option value="gradient">Animated gradient</option>
+                        <option value="image">Image / GIF</option>
+                        <option value="video">Video (MP4 / WebM)</option>
+                        <option value="solid">Solid color</option>
+                    </select>
+                </label>
+                <div id="mediaFields">
+                    <label class="field">
+                        <span>Media URL</span>
+                        <input type="text" data-path="banner.mediaUrl" placeholder="/uploads/... or https://...">
+                    </label>
+                    <button id="uploadBtn" type="button" class="btn btn-full">Upload image, GIF, or video</button>
+                    <input id="uploadInput" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.mp4,.webm" hidden>
+                    <div id="uploadsList" class="uploads"></div>
+                </div>
+                <div id="gradientFields" class="colors">
+                    <label class="field"><span>Background</span><input type="color" data-path="banner.baseColor"></label>
+                    <label class="field"><span>Color 1</span><input type="color" data-path="banner.colorA"></label>
+                    <label class="field"><span>Color 2</span><input type="color" data-path="banner.colorB"></label>
+                </div>
+                <label class="field">
+                    <span>Motion</span>
+                    <select data-path="banner.motion">
+                        <option value="drift">Drift</option>
+                        <option value="zoom">Slow zoom</option>
+                        <option value="pan">Pan</option>
+                        <option value="none">None</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Speed <em data-display="banner.speed" data-suffix="x"></em></span>
+                    <input type="range" min="0.25" max="3" step="0.05" data-path="banner.speed" data-type="number">
+                </label>
+                <label class="field">
+                    <span>Darken <em data-display="banner.dim"></em></span>
+                    <input type="range" min="0" max="0.9" step="0.05" data-path="banner.dim" data-type="number">
+                </label>
+            </section>
+
+            <section class="group">
+                <h3>Status and clock</h3>
+                <label class="check"><input type="checkbox" data-path="card.enabled"> Also show as a card over the banner</label>
+                <label class="field">
+                    <span>Position</span>
+                    <select data-path="card.position">
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                    </select>
+                </label>
+                <label class="field"><span>Text when Steam is online</span><input type="text" data-path="card.onlineTitle"></label>
+                <label class="field"><span>Text when Steam is offline</span><input type="text" data-path="card.offlineTitle"></label>
+                <label class="check"><input type="checkbox" data-path="card.showClock"> Show clock</label>
+                <label class="check"><input type="checkbox" data-path="card.hour12"> 12-hour clock</label>
+                <label class="field"><span>Timezone</span><input type="text" data-path="card.timezone" placeholder="America/Chicago"></label>
+                <label class="field"><span>Clock label</span><input type="text" data-path="card.clockLabel"></label>
+                <label class="field"><span>Ping cooldown label</span><input type="text" data-path="pingTimer.label"></label>
+            </section>
+
+            <section class="group">
+                <h3>Greeting</h3>
+                <label class="check"><input type="checkbox" data-path="greeting.enabled"> Greet new viewers</label>
+                <label class="field"><span>Prefix</span><input type="text" data-path="greeting.prefix"></label>
+                <label class="field"><span>Duration (seconds)</span><input type="number" min="3" max="60" data-path="greeting.durationSec" data-type="number"></label>
+                <label class="field">
+                    <span>Sound volume <em data-display="greeting.soundVolume"></em></span>
+                    <input type="range" min="0" max="1" step="0.05" data-path="greeting.soundVolume" data-type="number">
+                </label>
+            </section>
+
+            <section class="group">
+                <h3>Footer</h3>
+                <label class="check"><input type="checkbox" data-path="footer.enabled"> Show footer</label>
+                <label class="field"><span>Text</span><input type="text" data-path="footer.text"></label>
+            </section>
+
+            <section class="group">
+                <h3>Test in preview</h3>
+                <div class="btn-row">
+                    <button id="testGreetingBtn" type="button" class="btn">Greeting</button>
+                    <button id="testPingBtn" type="button" class="btn">Ping cooldown</button>
+                    <button class="btn steam-btn" data-status="online" type="button">Steam online</button>
+                    <button class="btn steam-btn" data-status="offline" type="button">Steam offline</button>
+                </div>
+            </section>
+        </aside>
+
+        <main class="preview">
+            <div class="preview-frame">
+                <iframe id="previewFrame" src="/?preview=1" title="Preview"></iframe>
+            </div>
+        </main>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script src="/overlays/admin.js"></script>
+</body>
+</html>
