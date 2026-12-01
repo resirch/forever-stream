@@ -2,456 +2,73 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Forever Stream Overlay</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forever Stream</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-    <style>
-        @font-face {
-            font-family: 'Roobert';
-            src: local('Roobert'), local('Roobert-Regular');
-            font-weight: normal;
-            font-style: normal;
-        }
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        html, body {
-            width: 100vw;
-            height: 100vh;
-            min-width: 1920px;
-            min-height: 1080px;
-            background: #0e0e10;
-            font-family: 'Roobert', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            color: white;
-            overflow: hidden;
-            position: fixed;
-            top: 0;
-            left: 0;
-        }
-        
-        /* Steam Status - Top Left */
-        .steam-status {
-            position: absolute;
-            top: 20px;
-            left: 20px;
-            background: #0e0e10;
-            padding: 10px 15px;
-            border-radius: 8px;
-            font-size: 29.7px; /* Increased by 50% from 19.8px */
-        }
-        
-        .status-content {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        
-        .status-dot {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            background: #ff0000;
-            flex-shrink: 0;
-        }
-        
-        .status-dot.online {
-            background: #00ff00;
-        }
-        
-        .status-text {
-            font-weight: bold;
-            font-size: 39.6px; /* Same size as clock-time */
-        }
-        
-        .ping-instruction {
-            margin-top: 5px;
-            font-size: 23.76px; /* Same size as local-time (0.6em of 39.6px) */
-            font-weight: normal;
-            opacity: 0.8;
-            display: none;
-        }
-        
-        .ping-instruction.visible {
-            display: block;
-        }
-        
-        /* Clock - Top Right */
-        .clock {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            background: #0e0e10;
-            padding: 10px 20px;
-            border-radius: 8px;
-            font-size: 39.6px; /* Increased by 50% from 26.4px */
-            font-weight: bold;
-        }
-        
-        .clock-time {
-            display: block;
-        }
-        
-        .local-time {
-            margin-top: 5px;
-            font-size: 0.6em; /* Relative to parent font size */
-            font-weight: normal;
-            opacity: 0.8;
-        }
-        
-        /* Delay Timer - Top Middle */
-        .delay-timer {
-            position: absolute;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: #0e0e10;
-            padding: 15px 30px;
-            border-radius: 8px;
-            font-size: 28px;
-            font-weight: bold;
-            opacity: 0;
-            transition: opacity 0.5s ease-in-out;
-        }
-        
-        .delay-timer.visible {
-            opacity: 1;
-        }
-        
-        /* Greeting - Center */
-        .greeting {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            text-align: center;
-            opacity: 0;
-            transition: opacity 1s ease-in-out;
-        }
-        
-        .greeting.visible {
-            opacity: 1;
-        }
-        
-        .greeting-text {
-            font-size: 79.2px; /* Increased by 50% from 52.8px */
-            font-weight: bold;
-            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
-            margin-bottom: 20px;
-        }
-        
-        .greeting-profile-picture {
-            width: 150px;
-            height: 150px;
-            border-radius: 50%;
-            border: 4px solid white;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.5);
-            margin: 0 auto;
-            display: block;
-            object-fit: cover;
-        }
-        
-        /* Recent Viewers - Bottom Right */
-        .recent-viewers {
-            position: absolute;
-            bottom: 80px;
-            right: 20px;
-            background: #0e0e10;
-            padding: 15px;
-            border-radius: 8px;
-            min-width: 250px;
-            max-height: 400px;
-            overflow-y: auto;
-            display: none; /* Hidden as requested */
-        }
-        
-        .recent-viewers h3 {
-            margin-bottom: 10px;
-            font-size: 33px; /* Increased by 50% from 22px */
-            border-bottom: 2px solid rgba(255, 255, 255, 0.3);
-            padding-bottom: 5px;
-        }
-        
-        .viewer-item {
-            padding: 5px 0;
-            font-size: 26.4px; /* Increased by 50% from 17.6px */
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        
-        .viewer-item:last-child {
-            border-bottom: none;
-        }
-        
-        /* Notification Message - Bottom Center */
-        .notification {
-            position: absolute;
-            bottom: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: #0e0e10;
-            padding: 10px 20px;
-            border-radius: 8px;
-            font-size: 26.4px; /* Increased by 50% from 17.6px */
-            text-align: center;
-        }
-    </style>
+    <link rel="stylesheet" href="/overlays/overlay.css">
 </head>
 <body>
-    <!-- Steam Status -->
-    <div class="steam-status">
-        <div class="status-content">
-            <div class="status-dot" id="statusDot"></div>
-            <span class="status-text" id="statusText">Checking...</span>
+    <div class="viewport">
+        <div id="stage" class="stage">
+            <header id="topBar" class="bar top-bar">
+                <div class="bar-left">
+                    <span id="statusDot" class="status-dot"></span>
+                    <span id="statusText" class="status-label">Offline</span>
+                    <span id="statusHint" class="muted"></span>
+                    <span id="topPing" class="muted hidden"></span>
+                </div>
+                <div id="topClock" class="bar-right">
+                    <span id="clockTime" class="clock-time">--:--:--</span>
+                    <span id="clockLabel" class="muted"></span>
+                </div>
+            </header>
+
+            <main id="middle" class="middle">
+                <div id="banner" class="banner mode-gradient">
+                    <canvas id="gradientCanvas" class="banner-gradient" width="320" height="180"></canvas>
+                    <img id="bannerImage" class="banner-media hidden" alt="">
+                    <video id="bannerVideo" class="banner-media hidden" autoplay loop muted playsinline></video>
+                    <div class="banner-dim"></div>
+                </div>
+
+                <div id="card" class="card pos-left hidden">
+                    <div class="card-top">
+                        <span class="status-pill">
+                            <span id="cardStatusDot" class="status-dot"></span>
+                            <span id="cardStatusText">OFFLINE</span>
+                        </span>
+                    </div>
+                    <div id="cardTitle" class="card-title"></div>
+                    <div class="card-bottom">
+                        <div id="cardClockRow" class="card-row">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                            <span id="cardClockTime" class="clock-time">--:--:--</span>
+                            <span id="cardClockLabel" class="muted"></span>
+                        </div>
+                        <div id="cardPingRow" class="card-row hidden">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                            <span id="cardPingText"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="greeting" class="greeting">
+                    <img id="greetingAvatar" class="greeting-avatar hidden" alt="">
+                    <span><span id="greetingPrefix">Hello</span> <strong id="greetingUsername"></strong></span>
+                </div>
+            </main>
+
+            <footer id="bottomBar" class="bar bottom-bar">
+                <span id="footer" class="footer"></span>
+            </footer>
+
+            <audio id="greetingSound" preload="auto">
+                <source src="/assets/sound.mp3" type="audio/mpeg">
+            </audio>
         </div>
-        <div class="ping-instruction" id="pingInstruction">(!ping in chat to ping me on discord)</div>
     </div>
-    
-    <!-- Clock -->
-    <div class="clock">
-        <div class="clock-time" id="clock">--:--:--</div>
-        <div class="local-time">(my local time)</div>
-    </div>
-    
-    <!-- Delay Timer -->
-    <div class="delay-timer" id="delayTimer"></div>
-    
-    <!-- Greeting -->
-    <div class="greeting" id="greeting">
-        <div class="greeting-text">Hello <span id="greetingUsername"></span></div>
-        <img id="greetingProfilePicture" class="greeting-profile-picture" src="" alt="" style="display: none;">
-    </div>
-    
-    <!-- Audio element for greeting sound -->
-    <audio id="greetingSound" preload="auto" muted="false">
-        <source src="/assets/sound.mp3" type="audio/mpeg">
-    </audio>
-    
-    <!-- Recent Viewers -->
-    <div class="recent-viewers">
-        <h3>Recent Viewers</h3>
-        <div id="viewersList"></div>
-    </div>
-    
-    <!-- Notification -->
-    <div class="notification">
-        turn off notifications - this stream automatically restarts every 24 hours
-    </div>
-    
+
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
-    <script>
-        // Initialize Socket.IO connection
-        const socket = io();
-        
-        // Clock update
-        function updateClock() {
-            const now = new Date();
-            const timeString = now.toLocaleTimeString('en-US', {
-                timeZone: 'America/Chicago',
-                hour12: false,
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit'
-            });
-            document.getElementById('clock').textContent = timeString;
-        }
-        
-        // Update clock every second
-        updateClock();
-        setInterval(updateClock, 1000);
-        
-        // Steam status update
-        socket.on('steam_status', (data) => {
-            const statusDot = document.getElementById('statusDot');
-            const statusText = document.getElementById('statusText');
-            const pingInstruction = document.getElementById('pingInstruction');
-            
-            if (data && data.status) {
-                const status = data.status;
-                statusDot.className = 'status-dot ' + (status === 'online' ? 'online' : '');
-                statusText.textContent = status.charAt(0).toUpperCase() + status.slice(1);
-                
-                // Show ping instruction when online
-                if (status === 'online') {
-                    pingInstruction.classList.add('visible');
-                } else {
-                    pingInstruction.classList.remove('visible');
-                }
-            }
-        });
-        
-        // Greeting system
-        let greetingTimeout = null;
-        let audioUnlocked = false;
-        
-        // Unlock audio on first user interaction (required for autoplay)
-        function unlockAudio() {
-            if (!audioUnlocked) {
-                const greetingSound = document.getElementById('greetingSound');
-                if (greetingSound) {
-                    // Try to play and immediately pause to unlock audio
-                    const playPromise = greetingSound.play();
-                    if (playPromise !== undefined) {
-                        playPromise.then(() => {
-                            greetingSound.pause();
-                            greetingSound.currentTime = 0;
-                            audioUnlocked = true;
-                            console.log('Audio unlocked');
-                        }).catch(err => {
-                            console.log('Audio unlock failed:', err);
-                        });
-                    }
-                }
-            }
-        }
-        
-        // Try to unlock audio on various user interactions
-        document.addEventListener('click', unlockAudio, { once: true });
-        document.addEventListener('touchstart', unlockAudio, { once: true });
-        document.addEventListener('keydown', unlockAudio, { once: true });
-        
-        // Also try to unlock audio on page load (for kiosk/automated browsers)
-        window.addEventListener('load', () => {
-            setTimeout(() => {
-                unlockAudio();
-            }, 1000);
-        });
-        
-        // Ensure audio is loaded and ready
-        const greetingSound = document.getElementById('greetingSound');
-        if (greetingSound) {
-            greetingSound.addEventListener('canplaythrough', () => {
-                console.log('Audio file loaded and ready');
-                // Try to unlock immediately when ready
-                unlockAudio();
-            });
-            
-            greetingSound.addEventListener('error', (e) => {
-                console.error('Audio loading error:', e);
-            });
-            
-            // Load the audio
-            greetingSound.load();
-        }
-        
-        socket.on('viewer_join', (data) => {
-            if (data && data.username) {
-                const greeting = document.getElementById('greeting');
-                const greetingUsername = document.getElementById('greetingUsername');
-                const greetingProfilePicture = document.getElementById('greetingProfilePicture');
-                const greetingSound = document.getElementById('greetingSound');
-                
-                greetingUsername.textContent = data.username;
-                
-                // Display profile picture if available
-                if (data.profile_picture) {
-                    greetingProfilePicture.src = data.profile_picture;
-                    greetingProfilePicture.alt = `${data.username}'s profile picture`;
-                    greetingProfilePicture.style.display = 'block';
-                } else {
-                    greetingProfilePicture.style.display = 'none';
-                }
-                
-                greeting.classList.add('visible');
-                
-                // Play sound at 20% volume
-                if (greetingSound) {
-                    greetingSound.volume = 0.2;
-                    greetingSound.currentTime = 0; // Reset to start
-                    
-                    // Try to unlock audio if not already unlocked
-                    if (!audioUnlocked) {
-                        unlockAudio();
-                    }
-                    
-                    // Play the sound
-                    const playPromise = greetingSound.play();
-                    if (playPromise !== undefined) {
-                        playPromise.catch(err => {
-                            console.log('Could not play greeting sound:', err);
-                            // Try to unlock and retry once
-                            if (!audioUnlocked) {
-                                unlockAudio();
-                                setTimeout(() => {
-                                    greetingSound.play().catch(e => {
-                                        console.log('Retry play failed:', e);
-                                    });
-                                }, 100);
-                            }
-                        });
-                    }
-                }
-                
-                // Clear existing timeout
-                if (greetingTimeout) {
-                    clearTimeout(greetingTimeout);
-                }
-                
-                // Fade out after 20 seconds
-                greetingTimeout = setTimeout(() => {
-                    greeting.classList.remove('visible');
-                }, 20000);
-            }
-        });
-        
-        // Delay timer
-        let timerInterval = null;
-        socket.on('ping_timer_start', (data) => {
-            if (data && data.seconds) {
-                const delayTimer = document.getElementById('delayTimer');
-                let remaining = data.seconds;
-                
-                delayTimer.classList.add('visible');
-                
-                const updateTimer = () => {
-                    const minutes = Math.floor(remaining / 60);
-                    const seconds = remaining % 60;
-                    delayTimer.textContent = `Ping Cooldown: ${minutes}:${seconds.toString().padStart(2, '0')}`;
-                    
-                    if (remaining <= 0) {
-                        delayTimer.classList.remove('visible');
-                        if (timerInterval) {
-                            clearInterval(timerInterval);
-                            timerInterval = null;
-                        }
-                    } else {
-                        remaining--;
-                    }
-                };
-                
-                updateTimer();
-                if (timerInterval) {
-                    clearInterval(timerInterval);
-                }
-                timerInterval = setInterval(updateTimer, 1000);
-            }
-        });
-        
-        // Recent viewers update
-        socket.on('recent_viewers', (data) => {
-            if (data && data.viewers) {
-                const viewersList = document.getElementById('viewersList');
-                viewersList.innerHTML = '';
-                
-                data.viewers.forEach(viewer => {
-                    const item = document.createElement('div');
-                    item.className = 'viewer-item';
-                    item.textContent = viewer.username;
-                    viewersList.appendChild(item);
-                });
-            }
-        });
-        
-        // Connection status
-        socket.on('connect', () => {
-            console.log('Connected to overlay server');
-        });
-        
-        socket.on('disconnect', () => {
-            console.log('Disconnected from overlay server');
-        });
-    </script>
+    <script src="/overlays/overlay.js"></script>
 </body>
 </html>
-

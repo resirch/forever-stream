@@ -96,11 +96,43 @@ def launch_overlay_browser():
                 
                 # Create Firefox profile directory and user.js to suppress warnings (before building command)
                 if browser_name == 'firefox':
+                    # Write enterprise policy to suppress Terms of Use / first-run prompts (Firefox 136+)
+                    try:
+                        policy_dirs = ['/opt/firefox/distribution', '/etc/firefox/policies']
+                        policy_json = (
+                            '{\n'
+                            '  "policies": {\n'
+                            '    "SkipTermsOfUse": true,\n'
+                            '    "OverrideFirstRunPage": "",\n'
+                            '    "OverridePostUpdatePage": "",\n'
+                            '    "DisableTelemetry": true,\n'
+                            '    "DontCheckDefaultBrowser": true,\n'
+                            '    "NoDefaultBookmarks": true\n'
+                            '  }\n'
+                            '}\n'
+                        )
+                        for pdir in policy_dirs:
+                            if os.path.isdir(os.path.dirname(pdir)):
+                                os.makedirs(pdir, exist_ok=True)
+                                with open(os.path.join(pdir, 'policies.json'), 'w') as pf:
+                                    pf.write(policy_json)
+                    except Exception as e:
+                        logger.debug(f"Could not write Firefox policies.json: {e}")
+
                     firefox_profile_dir = '/tmp/firefox-profile'
                     os.makedirs(firefox_profile_dir, exist_ok=True)
                     user_js_path = os.path.join(firefox_profile_dir, 'user.js')
-                    # Write Firefox preferences to suppress security warning banner and enable audio
+                    # Write Firefox preferences to suppress security warning banner, Terms of Use modal, and enable audio
                     with open(user_js_path, 'w') as f:
+                        f.write('// Suppress first-run, Terms of Use, and onboarding modals\n')
+                        f.write('user_pref("termsofuse.acceptedVersion", 99);\n')
+                        f.write('user_pref("termsofuse.acceptedDate", "1767225600000");\n')
+                        f.write('user_pref("termsofuse.bypassNotification", true);\n')
+                        f.write('user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\n')
+                        f.write('user_pref("datareporting.policy.firstRunURL", "");\n')
+                        f.write('user_pref("browser.aboutwelcome.enabled", false);\n')
+                        f.write('user_pref("trailhead.firstrun.didSeeAboutWelcome", true);\n')
+                        f.write('user_pref("browser.startup.homepage_override.mstone", "ignore");\n')
                         f.write('// Suppress security warnings and notifications\n')
                         f.write('user_pref("browser.safebrowsing.malware.enabled", false);\n')
                         f.write('user_pref("browser.safebrowsing.phishing.enabled", false);\n')

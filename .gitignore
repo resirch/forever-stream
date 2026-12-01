@@ -5,6 +5,9 @@
 logs/
 *.log
 
+# Runtime overlay config and uploaded media
+overlays/data/
+
 # Python
 __pycache__/
 *.py[cod]
