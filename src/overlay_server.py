@@ -1,6 +1,7 @@
 """Flask server for serving overlay HTML and WebSocket updates."""
 import os
 import logging
+import time
 from flask import Flask, send_from_directory
 from flask_socketio import SocketIO, emit
 from .config import Config
@@ -16,7 +17,8 @@ overlay_state = {
     'steam_status': None,
     'recent_viewers': [],
     'ping_timer_active': False,
-    'ping_timer_seconds': 0
+    'ping_timer_seconds': 0,
+    'ping_timer_ends_at': 0.0
 }
 
 
@@ -44,6 +46,15 @@ def handle_connect():
         emit('steam_status', overlay_state['steam_status'])
     if overlay_state['recent_viewers']:
         emit('recent_viewers', {'viewers': overlay_state['recent_viewers']})
+    if overlay_state['ping_timer_active']:
+        remaining = max(0, int(overlay_state['ping_timer_ends_at'] - time.time()))
+        if remaining > 0:
+            emit('ping_timer_start', {
+                'seconds': remaining,
+                'ends_at': overlay_state['ping_timer_ends_at']
+            })
+        else:
+            overlay_state['ping_timer_active'] = False
 
 
 @socketio.on('disconnect')
@@ -79,7 +90,11 @@ def start_ping_timer(seconds):
     """Start the ping cooldown timer."""
     overlay_state['ping_timer_active'] = True
     overlay_state['ping_timer_seconds'] = seconds
-    socketio.emit('ping_timer_start', {'seconds': seconds})
+    overlay_state['ping_timer_ends_at'] = time.time() + seconds
+    socketio.emit('ping_timer_start', {
+        'seconds': seconds,
+        'ends_at': overlay_state['ping_timer_ends_at']
+    })
     logger.info(f"Ping timer started: {seconds} seconds")
 
 

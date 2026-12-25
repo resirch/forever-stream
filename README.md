@@ -11,7 +11,7 @@ This application creates an automated Twitch stream that:
 - Shows Steam online/offline status
 - Displays a clock (configurable timezone)
 - Handles `!ping` chat command with Discord webhook notifications
-- Automatically restarts the stream every 24 hours to prevent Twitch from taking it down
+- Automatically restarts the stream each day at 00:00 in `TIMEZONE` (default US Central) to prevent Twitch from taking it down
 - Streams using FFmpeg, capturing the X11 display where the overlay browser is rendered
 - Captures and streams audio from the greeting sound system
 
@@ -26,7 +26,7 @@ This application creates an automated Twitch stream that:
 
 2. **Main Application** (`src/main.py`)
    - Orchestrates all components
-   - Manages 24-hour restart cycle
+   - Schedules a daily stream restart at midnight in `TIMEZONE`
    - Coordinates status updates every 60 seconds
 
 3. **FFmpeg Streamer** (`src/ffmpeg_streamer.py`)
@@ -80,7 +80,7 @@ This application creates an automated Twitch stream that:
    - Browser displays overlay with real-time updates via Socket.IO
    - FFmpeg captures the browser window and streams it to Twitch
    - Status updates run every 60 seconds
-   - Stream restarts every 24 hours
+   - Stream restarts daily at 00:00 in `TIMEZONE`
 
 3. **Viewer Interaction:**
    - When a viewer joins, the viewer tracker detects it
@@ -139,7 +139,7 @@ DISCORD_WEBHOOK_URL=your_discord_webhook_url
 OVERLAY_SERVER_HOST=0.0.0.0
 OVERLAY_SERVER_PORT=8080
 
-# Timezone (optional, defaults to America/Chicago)
+# Timezone (optional, defaults to America/Chicago). Overlay clock and daily stream restart use this.
 TIMEZONE=America/Chicago
 ```
 
@@ -255,7 +255,7 @@ forever-stream/
 - **Ping Cooldown Timer** (Top Center): Shows when `!ping` is on cooldown
 - **Greeting** (Center): Fades in when viewer joins with username and profile picture, plays greeting sound, fades out after 20 seconds
 - **Recent Viewers** (Bottom Right): List of 10 most recent viewers
-- **Notification** (Bottom Center): Message about 24-hour auto-restart
+- **Notification** (Bottom Center): Message about the daily midnight restart
 
 ### Chat Commands
 
@@ -263,7 +263,7 @@ forever-stream/
 
 ### Automatic Features
 
-- **24-Hour Restart**: Stream automatically restarts every 24 hours
+- **Daily restart**: Stream automatically restarts at 00:00 in `TIMEZONE`
 - **Status Updates**: Steam status and viewer list update every 60 seconds
 - **Viewer Logging**: All viewers are logged with timestamps to `logs/viewer.log`
 
