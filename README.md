@@ -5,14 +5,14 @@ A headless Twitch streaming system that runs 24/7 on a VPS, automatically greeti
 ## Overview
 
 This application creates an automated Twitch stream that:
-- Displays an animated Twitch-style offline screen with a customizable banner
-- Includes a web editor (`/admin`) for the banner and status card, with live preview and media uploads
+- Displays an animated Twitch-style offline screen with a customizable banner, or your own arrangement of elements
+- Includes one web editor (`/admin`) for both styles, with live preview, drag and drop, and media uploads
 - Greets viewers when they join with a small card and sound
 - Tracks and logs recent viewers
 - Shows Steam online/offline status
 - Displays a clock (configurable timezone)
 - Handles `!ping` chat command with Discord webhook notifications
-- Automatically restarts the stream every 24 hours to prevent Twitch from taking it down
+- Automatically restarts the stream each day at 00:00 in `TIMEZONE` (default US Central) to prevent Twitch from taking it down
 - Streams using FFmpeg, capturing the X11 display where the overlay browser is rendered
 - Captures and streams audio from the greeting sound system
 
@@ -27,7 +27,7 @@ This application creates an automated Twitch stream that:
 
 2. **Main Application** (`src/main.py`)
    - Orchestrates all components
-   - Manages 24-hour restart cycle
+   - Schedules a daily stream restart at midnight in `TIMEZONE`
    - Coordinates status updates every 60 seconds
 
 3. **FFmpeg Streamer** (`src/ffmpeg_streamer.py`)
@@ -81,7 +81,7 @@ This application creates an automated Twitch stream that:
    - Browser displays overlay with real-time updates via Socket.IO
    - FFmpeg captures the browser window and streams it to Twitch
    - Status updates run every 60 seconds
-   - Stream restarts every 24 hours
+   - Stream restarts daily at 00:00 in `TIMEZONE`
 
 3. **Viewer Interaction:**
    - When a viewer joins, the viewer tracker detects it
@@ -135,6 +135,8 @@ STEAM_USER_ID=your_steam_user_id
 
 # Discord Webhook
 DISCORD_WEBHOOK_URL=your_discord_webhook_url
+# Seconds to hold back chat messages, so that moderated ones never reach Discord (default 3)
+DISCORD_CHAT_DELAY=3
 
 # Overlay Server (optional, defaults shown)
 OVERLAY_SERVER_HOST=0.0.0.0
@@ -143,7 +145,7 @@ WEBUI_PASSWORD=optional_password_to_protect_admin_webui
 # FLASK_SECRET_KEY is optional, see "Editor" below
 MAX_UPLOAD_SIZE_MB=25
 
-# Timezone (optional, defaults to America/Chicago)
+# Timezone (optional, defaults to America/Chicago). Overlay clock and daily stream restart use this.
 TIMEZONE=America/Chicago
 ```
 
@@ -226,6 +228,9 @@ forever-stream/
 │   ├── main.py             # Main application orchestrator
 │   ├── overlay_server.py   # Flask server for overlay, editor, and API
 │   ├── profile_config.py   # Overlay settings defaults, validation, and storage
+│   ├── custom_layout.py    # Custom layout validation and storage
+│   ├── session_key.py      # Key that signs editor logins
+│   ├── cursor_hider.py     # Keeps the mouse cursor off the stream
 │   ├── ffmpeg_streamer.py  # FFmpeg streaming handler
 │   ├── launch_browser.py   # Browser launcher
 │   ├── twitch_client.py    # Twitch API client (with token refresh)
@@ -240,6 +245,9 @@ forever-stream/
 │   ├── index.html          # 1920x1080 offline screen overlay
 │   ├── overlay.css         # Overlay styles and animations
 │   ├── overlay.js          # Overlay Socket.IO client
+│   ├── layout-engine.js    # Places the elements of the custom layout
+│   ├── layout.default.json # Default custom layout
+│   ├── layout.json         # Your custom layout (runtime)
 │   ├── admin.html          # Editor (/admin)
 │   ├── admin.css           # Editor styles
 │   ├── admin.js            # Editor logic and live preview
@@ -261,7 +269,9 @@ forever-stream/
 
 ### Overlay
 
-The overlay is styled like Twitch's offline screen and split into panels with the same thin divider lines Twitch uses on the page:
+The overlay has two styles. You pick one at the top of the editor.
+
+**Offline screen** (default) is styled like Twitch's offline screen and split into panels with the same thin divider lines Twitch uses on the page:
 
 - **Top bar**: Steam online/offline, a short line of text for each state, the `!ping` cooldown while it is active, and your local time. The right side is kept clear for Twitch's LIVE badge.
 - **Animated banner**: Fills the middle panel. Either a slowly drifting two-color gradient, an uploaded image or GIF, a looping MP4/WebM, or a solid color. Motion (drift, slow zoom, pan, none), speed, and darkening are adjustable.
@@ -271,9 +281,11 @@ The overlay is styled like Twitch's offline screen and split into panels with th
 
 Bar heights, colors, and divider width are adjustable in the editor.
 
+**Custom layout** places six elements anywhere on the screen: Steam status, clock, ping cooldown, greeting, recent viewers, and a notification line. Drag them in the preview, and set size, colors, padding, and text for each. The banner can be shown behind them. This style is stored in `overlays/layout.json`; without that file, `overlays/layout.default.json` is used.
+
 ### Editor
 
-Open `http://<host>:8080/admin` (also `/webui`, `/editor`, `/studio`, `/customize`) to change the layout, banner, status text, greeting, and footer with a live preview. Saving pushes the change to the stream immediately. Settings and uploads are stored in `overlays/data/`. Set `WEBUI_PASSWORD` to require a password.
+Open `http://<host>:8080/admin` (also `/webui`, `/editor`, `/studio`, `/customize`) to change the style, layout, banner, status text, greeting, and footer with a live preview. Saving pushes the change to the stream immediately. Settings and uploads are stored in `overlays/data/`. Set `WEBUI_PASSWORD` to require a password.
 
 `FLASK_SECRET_KEY` signs the login cookies. You can leave it out: a random key is then created on first start and kept in `overlays/data/session_key`, readable only by its owner, so logins survive a restart. Keep that file private, and delete it and restart to log everyone out. To set your own key, generate one with `python3 -c "import secrets; print(secrets.token_hex(32))"`.
 
@@ -283,7 +295,7 @@ Open `http://<host>:8080/admin` (also `/webui`, `/editor`, `/studio`, `/customiz
 
 ### Automatic Features
 
-- **24-Hour Restart**: Stream automatically restarts every 24 hours
+- **Daily restart**: Stream automatically restarts at 00:00 in `TIMEZONE`
 - **Status Updates**: Steam status and viewer list update every 60 seconds
 - **Viewer Logging**: All viewers are logged with timestamps to `logs/viewer.log`
 

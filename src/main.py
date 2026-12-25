@@ -4,6 +4,7 @@ import signal
 import logging
 import threading
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from .steam_client import SteamClient
 from .twitch_client import TwitchClient
 from .discord_client import DiscordClient
@@ -27,6 +28,21 @@ except ImportError as e:
 shutdown_flag = threading.Event()
 ping_cooldown_until = 0
 PING_COOLDOWN_SECONDS = 300  # 5 minutes
+
+
+def next_midnight_after(moment: datetime | None = None, tz_name: str | None = None) -> datetime:
+    """Next calendar midnight (00:00) in ``tz_name`` after ``moment`` (default: now).
+
+    Naive ``moment`` is interpreted as wall time in ``tz_name``.
+    """
+    tz = ZoneInfo(tz_name or Config.TIMEZONE)
+    now = moment or datetime.now(tz)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=tz)
+    else:
+        now = now.astimezone(tz)
+    next_date = now.date() + timedelta(days=1)
+    return datetime.combine(next_date, datetime.min.time(), tzinfo=tz)
 
 
 def setup_logging():
@@ -55,7 +71,7 @@ class ForeverStream:
         )
         self.ffmpeg_streamer = None
         self.stream_start_time = None
-        self.restart_interval = timedelta(hours=24)
+        self.next_restart_at: datetime | None = None
         
         # Initialize FFmpeg streaming (required)
         if FFMPEG_AVAILABLE:
@@ -65,25 +81,36 @@ class ForeverStream:
             raise RuntimeError("FFmpeg streamer is required but not available!")
         
     def restart_stream(self):
-        """Restart the stream (24-hour cycle)."""
-        logger.info("Restarting stream (24-hour cycle)")
+        """Restart the stream at the next scheduled midnight (see ``next_restart_at``)."""
+        logger.info(
+            "Restarting stream (scheduled midnight in %s)",
+            Config.TIMEZONE,
+        )
         
         if self.ffmpeg_streamer:
             if self.ffmpeg_streamer.restart_stream():
                 self.stream_start_time = datetime.now()
-                logger.info("Stream restarted via FFmpeg")
+                self.next_restart_at = next_midnight_after(
+                    datetime.now(ZoneInfo(Config.TIMEZONE)),
+                    Config.TIMEZONE,
+                )
+                logger.info(
+                    "Stream restarted via FFmpeg; next restart at %s",
+                    self.next_restart_at.isoformat(),
+                )
             else:
                 logger.error("Failed to restart stream via FFmpeg")
         else:
             logger.error("Cannot restart stream - FFmpeg streamer not available")
     
     def check_restart_needed(self):
-        """Check if stream needs to be restarted (24-hour cycle)."""
-        if self.stream_start_time:
-            elapsed = datetime.now() - self.stream_start_time
-            if elapsed >= self.restart_interval:
-                self.restart_stream()
-                return True
+        """Restart once the clock has passed the next scheduled midnight in Config.TIMEZONE."""
+        if not self.next_restart_at:
+            return False
+        now = datetime.now(ZoneInfo(Config.TIMEZONE))
+        if now >= self.next_restart_at:
+            self.restart_stream()
+            return True
         return False
     
     def update_steam_status(self):
@@ -130,6 +157,19 @@ class ForeverStream:
             
             logger.info(f"!ping command executed by {username}")
     
+    def restart_watch_loop(self):
+        """Poll frequently so the stream can restart at 00:00 in Config.TIMEZONE."""
+        logger.info(
+            "Starting daily restart watch (midnight in %s)",
+            Config.TIMEZONE,
+        )
+        while not shutdown_flag.is_set():
+            try:
+                self.check_restart_needed()
+            except Exception as e:
+                logger.error(f"Error in restart watch loop: {e}")
+            shutdown_flag.wait(1)
+    
     def status_update_loop(self):
         """Main status update loop (runs every 60 seconds)."""
         logger.info("Starting status update loop")
@@ -155,10 +195,7 @@ class ForeverStream:
                 if greetings_enabled:
                     self.viewer_tracker.update_viewers()
                 
-                # Check if restart is needed
-                self.check_restart_needed()
-                
-                # Sleep for 60 seconds
+                # Sleep for 60 seconds (midnight restart is handled by restart_watch_loop)
                 shutdown_flag.wait(60)
                 
             except Exception as e:
@@ -301,6 +338,15 @@ class ForeverStream:
             if self.ffmpeg_streamer.start_stream():
                 logger.info("FFmpeg stream started successfully")
                 self.stream_start_time = datetime.now()
+                self.next_restart_at = next_midnight_after(
+                    datetime.now(ZoneInfo(Config.TIMEZONE)),
+                    Config.TIMEZONE,
+                )
+                logger.info(
+                    "Next stream restart scheduled at %s (%s)",
+                    self.next_restart_at.isoformat(),
+                    Config.TIMEZONE,
+                )
                 # Set stream start time in viewer tracker
                 self.viewer_tracker.set_stream_start_time(self.stream_start_time)
             else:
@@ -312,6 +358,9 @@ class ForeverStream:
         # Start status update loop
         status_thread = threading.Thread(target=self.status_update_loop, daemon=True)
         status_thread.start()
+        
+        restart_thread = threading.Thread(target=self.restart_watch_loop, daemon=True)
+        restart_thread.start()
         
         # Start chat monitor
         self.start_chat_monitor()
