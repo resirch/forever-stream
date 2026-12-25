@@ -12,6 +12,7 @@ from flask_socketio import SocketIO, emit
 from werkzeug.utils import secure_filename
 
 from .config import Config
+from .custom_layout import load_layout, reset_layout, save_layout
 from .profile_config import (
     ensure_data_dirs,
     load_profile_config,
@@ -202,6 +203,39 @@ def api_reset_config():
 
 
 # ---------------------------------------------------------------------------
+# Custom Layout API (overlays/layout.json)
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/layout", methods=["GET"])
+def api_get_layout():
+    """Get the element positions, colors, and texts of the custom layout style."""
+    return jsonify(load_layout())
+
+
+@app.route("/api/layout", methods=["POST", "PUT"])
+@require_webui_auth
+def api_save_layout():
+    """Save the custom layout and push it to the stream."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("elements"), dict):
+        return jsonify({"error": "Invalid layout data"}), 400
+    saved = save_layout(payload)
+    socketio.emit("layout_update", saved)
+    logger.info("Layout saved and broadcast to overlay clients")
+    return jsonify({"ok": True, "layout": saved})
+
+
+@app.route("/api/layout/reset", methods=["POST"])
+@require_webui_auth
+def api_reset_layout():
+    """Reset the custom layout to layout.default.json."""
+    saved = reset_layout()
+    socketio.emit("layout_update", saved)
+    return jsonify({"ok": True, "layout": saved})
+
+
+# ---------------------------------------------------------------------------
 # Banner Media Uploads API
 # ---------------------------------------------------------------------------
 
@@ -369,13 +403,15 @@ def handle_connect():
     """Handle client connection."""
     logger.info("Client connected to overlay server")
     emit("config_update", get_profile_config())
+    emit("layout_update", load_layout())
     if overlay_state["steam_status"]:
         emit("steam_status", overlay_state["steam_status"])
     if overlay_state["recent_viewers"]:
         emit("recent_viewers", {"viewers": overlay_state["recent_viewers"]})
-    remaining = int(overlay_state.get("ping_timer_ends_at", 0) - time.time())
+    ends_at = overlay_state.get("ping_timer_ends_at", 0)
+    remaining = int(ends_at - time.time())
     if remaining > 0:
-        emit("ping_timer_start", {"seconds": remaining})
+        emit("ping_timer_start", {"seconds": remaining, "ends_at": ends_at})
 
 
 @socketio.on("disconnect")
@@ -412,7 +448,7 @@ def start_ping_timer(seconds: int):
     overlay_state["ping_timer_active"] = True
     overlay_state["ping_timer_seconds"] = seconds
     overlay_state["ping_timer_ends_at"] = time.time() + seconds
-    socketio.emit("ping_timer_start", {"seconds": seconds})
+    socketio.emit("ping_timer_start", {"seconds": seconds, "ends_at": overlay_state["ping_timer_ends_at"]})
     logger.info(f"Ping timer started: {seconds} seconds")
 
 

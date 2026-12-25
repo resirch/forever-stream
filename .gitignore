@@ -8,6 +8,10 @@ logs/
 # Runtime overlay config and uploaded media
 overlays/data/
 
+# Custom layout saved by the editor (layout.default.json is used without it)
+overlays/layout.json
+overlays/layout.json.tmp
+
 # Python
 __pycache__/
 *.py[cod]

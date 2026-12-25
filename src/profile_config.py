@@ -14,10 +14,14 @@ _config_lock = threading.RLock()
 BANNER_MODES = ("gradient", "image", "video", "solid")
 BANNER_MOTIONS = ("drift", "zoom", "pan", "none")
 CARD_POSITIONS = ("left", "center", "right")
+# "screen" is the offline screen with bars, banner and card. "custom" places the elements of layout.json freely.
+STYLES = ("screen", "custom")
 
 
 def build_default_config() -> Dict[str, Any]:
     return {
+        "style": "screen",
+        "customBanner": False,
         "layout": {
             "topBar": True,
             "bottomBar": True,
@@ -97,6 +101,10 @@ def _is_hex_color(val: Any) -> bool:
 def sanitize_config(raw: Dict[str, Any]) -> Dict[str, Any]:
     defaults = build_default_config()
     cfg = deep_merge(defaults, raw if isinstance(raw, dict) else {})
+
+    if cfg["style"] not in STYLES:
+        cfg["style"] = "screen"
+    cfg["customBanner"] = cfg["customBanner"] is True
 
     layout = cfg["layout"]
     layout["topHeight"] = int(_clamp(layout["topHeight"], 48, 240, 96))
