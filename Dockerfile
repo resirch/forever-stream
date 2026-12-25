@@ -16,7 +16,6 @@ RUN apt-get update && apt-get install -y \
     xdotool \
     wmctrl \
     unclutter \
-    tzdata \
     libnss3 \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
@@ -32,6 +31,7 @@ RUN apt-get update && apt-get install -y \
     wget \
     bzip2 \
     xz-utils \
+    tzdata \
     gnupg \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
