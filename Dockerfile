@@ -94,6 +94,11 @@ RUN ARCH=$(dpkg --print-architecture) && \
         rm -rf /var/lib/apt/lists/*; \
     fi
 
+# Suppress Firefox first-run / welcome dialogs via enterprise policy
+RUN mkdir -p /opt/firefox/distribution && \
+    printf '%s\n' '{"policies":{"OverrideFirstRunPage":"","DisableTelemetry":true}}' \
+    > /opt/firefox/distribution/policies.json
+
 # Set working directory
 WORKDIR /app
 

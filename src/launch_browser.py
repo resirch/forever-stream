@@ -6,8 +6,162 @@ import requests
 import os
 import threading
 from .config import Config
+from .cursor_hider import hide_cursor_now, start_cursor_hider
 
 logger = logging.getLogger(__name__)
+
+FIREFOX_PROFILE_DIR = '/tmp/firefox-profile'
+FIREFOX_POLICIES_DIR = '/tmp/firefox-policies'
+
+
+def _setup_firefox_profile():
+    """Write Firefox profile prefs and enterprise policies to skip welcome dialogs."""
+    os.makedirs(FIREFOX_PROFILE_DIR, exist_ok=True)
+    user_js_path = os.path.join(FIREFOX_PROFILE_DIR, 'user.js')
+    with open(user_js_path, 'w', encoding='utf-8') as f:
+        f.write('// Suppress security warnings, welcome screens, and notifications\n')
+        f.write('user_pref("browser.safebrowsing.malware.enabled", false);\n')
+        f.write('user_pref("browser.safebrowsing.phishing.enabled", false);\n')
+        f.write('user_pref("browser.safebrowsing.blockedURIs.enabled", false);\n')
+        f.write('user_pref("browser.safebrowsing.downloads.enabled", false);\n')
+        f.write('user_pref("browser.safebrowsing.downloads.remote.enabled", false);\n')
+        f.write('user_pref("security.tls.insecure_fallback_hosts", "");\n')
+        f.write('user_pref("browser.aboutConfig.showWarning", false);\n')
+        f.write('user_pref("browser.shell.checkDefaultBrowser", false);\n')
+        f.write('user_pref("browser.tabs.warnOnClose", false);\n')
+        f.write('user_pref("browser.tabs.warnOnCloseOtherTabs", false);\n')
+        f.write('user_pref("browser.warnOnQuit", false);\n')
+        f.write('user_pref("security.warn_entering_weak", false);\n')
+        f.write('user_pref("security.warn_entering_secure", false);\n')
+        f.write('user_pref("security.warn_leaving_secure", false);\n')
+        f.write('user_pref("security.warn_submit_insecure", false);\n')
+        f.write('user_pref("security.warn_viewing_mixed", false);\n')
+        f.write('user_pref("security.tls.version.min", 1);\n')
+        f.write('user_pref("security.tls.version.max", 4);\n')
+        # Skip first-run / welcome to Firefox modals (new in recent Firefox versions)
+        f.write('user_pref("browser.aboutwelcome.enabled", false);\n')
+        f.write('user_pref("trailhead.firstrun.didSeeAboutWelcome", true);\n')
+        f.write('user_pref("trailhead.firstrun.branches", "nofirstrun-empty");\n')
+        f.write('user_pref("browser.startup.homepage_override.mstone", "ignore");\n')
+        f.write('user_pref("browser.startup.homepage_override.buildID", "ignore");\n')
+        f.write('user_pref("browser.laterrun.enabled", false);\n')
+        f.write('user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\n')
+        # Enable autoplay for audio/video
+        f.write('user_pref("media.autoplay.default", 0);\n')
+        f.write('user_pref("media.autoplay.allow-muted", true);\n')
+        f.write('user_pref("media.autoplay.blocking_policy", 0);\n')
+        f.write('user_pref("media.autoplay.enabled.user-gestures-needed", false);\n')
+        f.write('user_pref("dom.media.autoplay.blocking_policy", 0);\n')
+        f.write('user_pref("media.volume_scale", "1.0");\n')
+        f.write('user_pref("dom.timeout.enable_budget_timer_throttling", false);\n')
+        f.write('user_pref("dom.min_background_timeout_value", 10);\n')
+        f.write('user_pref("dom.min_tracking_background_timeout_value", 10);\n')
+        f.write('user_pref("media.navigator.audio.fake_frequency", 44100);\n')
+
+    os.makedirs(FIREFOX_POLICIES_DIR, exist_ok=True)
+    policies_path = os.path.join(FIREFOX_POLICIES_DIR, 'policies.json')
+    with open(policies_path, 'w', encoding='utf-8') as f:
+        f.write('{\n')
+        f.write('  "policies": {\n')
+        f.write('    "OverrideFirstRunPage": "",\n')
+        f.write('    "DisableTelemetry": true\n')
+        f.write('  }\n')
+        f.write('}\n')
+
+    # Also write to Firefox install dir if writable (enterprise policy location)
+    for dist_dir in ['/opt/firefox/distribution', '/usr/lib/firefox/distribution']:
+        try:
+            os.makedirs(dist_dir, exist_ok=True)
+            with open(os.path.join(dist_dir, 'policies.json'), 'w', encoding='utf-8') as f:
+                f.write('{"policies":{"OverrideFirstRunPage":"","DisableTelemetry":true}}\n')
+            logger.info('Wrote Firefox policies to %s', dist_dir)
+            break
+        except OSError:
+            continue
+
+
+def _xdotool_run(args, timeout=2):
+    try:
+        return subprocess.run(
+            ['xdotool', *args],
+            capture_output=True,
+            timeout=timeout,
+            text=True,
+            stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+        )
+    except Exception:
+        return None
+
+
+def _click_window_center(window_id):
+    _xdotool_run(['windowactivate', window_id])
+    time.sleep(0.2)
+    _xdotool_run(['mousemove', '--window', window_id, '50%', '50%'])
+    time.sleep(0.1)
+    _xdotool_run(['click', '1'])
+
+
+def _dismiss_firefox_dialogs(window_id):
+    """Dismiss Firefox welcome modals, security banners, and similar overlays."""
+    _xdotool_run(['windowactivate', window_id])
+    time.sleep(0.5)
+
+    # Search for named buttons/dialogs from recent Firefox versions
+    search_terms = [
+        'Continue',
+        'Welcome to Firefox',
+        "Don't show again",
+        "Don't",
+        'show again',
+    ]
+    for term in search_terms:
+        result = subprocess.run(
+            ['xdotool', 'search', '--name', term],
+            capture_output=True,
+            timeout=2,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            for bid in result.stdout.strip().split('\n'):
+                _click_window_center(bid)
+                logger.info('Dismissed Firefox dialog via search term "%s" (id %s)', term, bid)
+                time.sleep(0.5)
+                hide_cursor_now()
+                return True
+
+    # Welcome modal "Continue" button is centered on screen
+    continue_positions = [
+        (960, 530),
+        (960, 500),
+        (960, 560),
+        (960, 480),
+    ]
+    for x_pos, y_pos in continue_positions:
+        _xdotool_run(['windowactivate', window_id])
+        _xdotool_run(['mousemove', '--window', window_id, str(x_pos), str(y_pos)])
+        time.sleep(0.1)
+        _xdotool_run(['click', '1'])
+        time.sleep(0.4)
+        logger.info('Clicked Firefox dialog at (%s, %s)', x_pos, y_pos)
+
+    # Legacy security banner positions (top-right)
+    for x_pos in (1750, 1800, 1850, 1700):
+        _xdotool_run(['windowactivate', window_id])
+        _xdotool_run(['mousemove', '--window', window_id, str(x_pos), '25'])
+        time.sleep(0.1)
+        _xdotool_run(['click', '1'])
+        time.sleep(0.3)
+
+    # Keyboard fallbacks: Enter confirms focused Continue, Escape closes dialogs
+    _xdotool_run(['windowactivate', window_id])
+    _xdotool_run(['key', 'Return'])
+    time.sleep(0.3)
+    _xdotool_run(['key', 'Escape'])
+    time.sleep(0.3)
+    hide_cursor_now()
+    return False
 
 
 def launch_overlay_browser():
@@ -96,47 +250,8 @@ def launch_overlay_browser():
                 
                 # Create Firefox profile directory and user.js to suppress warnings (before building command)
                 if browser_name == 'firefox':
-                    firefox_profile_dir = '/tmp/firefox-profile'
-                    os.makedirs(firefox_profile_dir, exist_ok=True)
-                    user_js_path = os.path.join(firefox_profile_dir, 'user.js')
-                    # Write Firefox preferences to suppress security warning banner and enable audio
-                    with open(user_js_path, 'w') as f:
-                        f.write('// Suppress security warnings and notifications\n')
-                        f.write('user_pref("browser.safebrowsing.malware.enabled", false);\n')
-                        f.write('user_pref("browser.safebrowsing.phishing.enabled", false);\n')
-                        f.write('user_pref("browser.safebrowsing.blockedURIs.enabled", false);\n')
-                        f.write('user_pref("browser.safebrowsing.downloads.enabled", false);\n')
-                        f.write('user_pref("browser.safebrowsing.downloads.remote.enabled", false);\n')
-                        f.write('user_pref("security.tls.insecure_fallback_hosts", "");\n')
-                        f.write('user_pref("browser.aboutConfig.showWarning", false);\n')
-                        f.write('user_pref("browser.shell.checkDefaultBrowser", false);\n')
-                        f.write('user_pref("browser.tabs.warnOnClose", false);\n')
-                        f.write('user_pref("browser.tabs.warnOnCloseOtherTabs", false);\n')
-                        f.write('user_pref("browser.warnOnQuit", false);\n')
-                        f.write('user_pref("security.warn_entering_weak", false);\n')
-                        f.write('user_pref("security.warn_entering_secure", false);\n')
-                        f.write('user_pref("security.warn_leaving_secure", false);\n')
-                        f.write('user_pref("security.warn_submit_insecure", false);\n')
-                        f.write('user_pref("security.warn_viewing_mixed", false);\n')
-                        # Suppress the "security features may offer less protection" banner
-                        f.write('user_pref("security.tls.version.min", 1);\n')
-                        f.write('user_pref("security.tls.version.max", 4);\n')
-                        f.write('user_pref("security.tls.insecure_fallback_hosts", "");\n')
-                        # Enable autoplay for audio/video
-                        f.write('user_pref("media.autoplay.default", 0);\n')  # 0 = allow all
-                        f.write('user_pref("media.autoplay.allow-muted", true);\n')
-                        f.write('user_pref("media.autoplay.blocking_policy", 0);\n')
-                        f.write('user_pref("media.autoplay.enabled.user-gestures-needed", false);\n')
-                        f.write('user_pref("dom.media.autoplay.blocking_policy", 0);\n')
-                        f.write('user_pref("media.volume_scale", "1.0");\n')
-                        # Keep overlay timers responsive in kiosk/headless display environments.
-                        f.write('user_pref("dom.timeout.enable_budget_timer_throttling", false);\n')
-                        f.write('user_pref("dom.min_background_timeout_value", 10);\n')
-                        f.write('user_pref("dom.min_tracking_background_timeout_value", 10);\n')
-                        # Use PulseAudio for audio output
-                        f.write('user_pref("media.navigator.audio.fake_frequency", 44100);\n')
-                    # Add profile path to Firefox command
-                    args = args + ['-profile', firefox_profile_dir]
+                    _setup_firefox_profile()
+                    args = args + ['-profile', FIREFOX_PROFILE_DIR]
                 
                 # Add additional flags to ensure page loads
                 if browser_name in ['chromium-browser', 'chromium', 'google-chrome']:
@@ -160,6 +275,8 @@ def launch_overlay_browser():
                 # Ensure PulseAudio is used for audio
                 env['PULSE_RUNTIME_PATH'] = '/tmp/pulse-runtime'
                 env['PULSE_STATE_PATH'] = '/tmp/pulse-state'
+                if browser_name == 'firefox':
+                    env['MOZ_POLICIES_FILEPATH'] = os.path.join(FIREFOX_POLICIES_DIR, 'policies.json')
                 
                 # Use DEVNULL for stdout, but keep stderr for error checking
                 process = subprocess.Popen(
@@ -171,6 +288,9 @@ def launch_overlay_browser():
                     start_new_session=True  # Start in new session to avoid signal issues
                 )
                 logger.info(f"{browser_name} launched (PID: {process.pid})")
+
+                # Hide cursor immediately — banner dismissal clicks move it on-screen.
+                start_cursor_hider()
                 
                 # Route browser audio to stream_sink for FFmpeg capture
                 # Use a background thread to continuously monitor and route audio streams
@@ -256,118 +376,17 @@ def launch_overlay_browser():
                                      timeout=2, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
                         logger.info(f"Set browser window {window_id} to fullscreen")
                         
-                        # For Firefox, try to dismiss the security warning banner
+                        # For Firefox, dismiss welcome modals and security banners
                         if browser_name == 'firefox':
-                            time.sleep(3)  # Wait for banner to appear
+                            time.sleep(4)
                             try:
-                                # Activate the window first
-                                subprocess.run(['xdotool', 'windowactivate', window_id], timeout=2)
-                                time.sleep(0.5)
-                                
-                                # Try multiple approaches to find and click the button
-                                # Method 1: Search for window/button with "Don't" in name
-                                button_found = False
-                                for search_term in ["Don't show again", "Don't", "show again"]:
-                                    button_result = subprocess.run(
-                                        ['xdotool', 'search', '--name', search_term],
-                                        capture_output=True, timeout=2, text=True
-                                    )
-                                    if button_result.returncode == 0 and button_result.stdout.strip():
-                                        button_ids = button_result.stdout.strip().split('\n')
-                                        for bid in button_ids:
-                                            try:
-                                                # Get button position
-                                                getwindowgeometry = subprocess.run(
-                                                    ['xdotool', 'getwindowgeometry', bid],
-                                                    capture_output=True, timeout=1, text=True
-                                                )
-                                                if getwindowgeometry.returncode == 0:
-                                                    # Click the button
-                                                    subprocess.run(['xdotool', 'mousemove', '--window', bid, '50%', '50%'], timeout=1)
-                                                    time.sleep(0.2)
-                                                    subprocess.run(['xdotool', 'click', '1'], timeout=1)
-                                                    logger.info(f"Dismissed Firefox security warning banner (button ID: {bid})")
-                                                    button_found = True
-                                                    break
-                                            except:
-                                                continue
-                                        if button_found:
-                                            break
-                                
-                                # Method 2: Click at approximate location of "Don't show again" button
-                                if not button_found:
-                                    # The button is typically in the top-right area of the banner
-                                    # Try multiple positions around where the button should be
-                                    for x_pos in [1750, 1800, 1850, 1700]:
-                                        subprocess.run(['xdotool', 'windowactivate', window_id], timeout=1)
-                                        subprocess.run(['xdotool', 'mousemove', '--window', window_id, str(x_pos), '25'], timeout=1)
-                                        time.sleep(0.1)
-                                        subprocess.run(['xdotool', 'click', '1'], timeout=1)
-                                        time.sleep(0.5)
-                                        # Check if banner is gone by looking for window title changes
-                                        logger.info(f"Clicked at position ({x_pos}, 25) to dismiss banner")
-                                    
-                                    # Also try clicking the X button (close button) on the banner
-                                    subprocess.run(['xdotool', 'windowactivate', window_id], timeout=1)
-                                    subprocess.run(['xdotool', 'mousemove', '--window', window_id, '1900', '20'], timeout=1)
-                                    time.sleep(0.1)
-                                    subprocess.run(['xdotool', 'click', '1'], timeout=1)
-                                    logger.info("Attempted to click close button on banner")
-                                
-                                # Hide the cursor after dismissing banner
-                                time.sleep(2)  # Wait a bit more for banner to disappear
-                                # Move cursor off screen immediately
-                                subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], timeout=1, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                
-                                # Always start background thread to keep cursor hidden (more reliable than unclutter)
-                                def keep_cursor_hidden():
-                                    while True:
-                                        time.sleep(0.5)  # Check more frequently
-                                        try:
-                                            subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], 
-                                                         timeout=0.3, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                        except:
-                                            pass
-                                
-                                cursor_thread = threading.Thread(target=keep_cursor_hidden, daemon=True)
-                                cursor_thread.start()
-                                logger.info("Started background thread to keep cursor hidden")
-                                
-                                # Also try unclutter as backup
-                                try:
-                                    # Kill any existing unclutter
-                                    subprocess.run(['pkill', '-f', 'unclutter'], timeout=1, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                    time.sleep(0.5)
-                                    # Start unclutter with very short idle time to hide cursor immediately
-                                    unclutter_proc = subprocess.Popen(
-                                        ['unclutter', '-idle', '0.01', '-root', '-noevents'],
-                                        stdout=subprocess.DEVNULL, 
-                                        stderr=subprocess.DEVNULL,
-                                        start_new_session=True
-                                    )
-                                    time.sleep(0.5)
-                                    # Verify it's running
-                                    if unclutter_proc.poll() is None:
-                                        logger.info("Started unclutter as backup cursor hider")
-                                except Exception as e:
-                                    logger.debug(f"Could not start unclutter (using thread fallback): {e}")
-                                    
+                                _dismiss_firefox_dialogs(window_id)
+                                # Retry after a moment in case the welcome modal loads late
+                                time.sleep(3)
+                                _dismiss_firefox_dialogs(window_id)
                             except Exception as e:
-                                logger.debug(f"Could not dismiss Firefox banner automatically: {e}")
-                                # Still try to hide cursor
-                                subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], timeout=1, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                # Start background thread to keep cursor hidden
-                                def keep_cursor_hidden():
-                                    while True:
-                                        time.sleep(0.5)
-                                        try:
-                                            subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], 
-                                                         timeout=0.3, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                        except:
-                                            pass
-                                cursor_thread = threading.Thread(target=keep_cursor_hidden, daemon=True)
-                                cursor_thread.start()
-                                logger.info("Started background thread to keep cursor hidden (fallback)")
+                                logger.debug(f"Could not dismiss Firefox dialogs automatically: {e}")
+                                hide_cursor_now()
                     else:
                         logger.warning("Could not find browser window for fullscreen")
                 except Exception as e:

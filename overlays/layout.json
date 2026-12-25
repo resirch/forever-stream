@@ -1,0 +1,96 @@
+{
+  "elements": {
+    "clock": {
+      "anchor": "top-left",
+      "backgroundColor": "#0e0e10",
+      "borderRadius": 8,
+      "color": "#ffffff",
+      "fontSize": 39.6,
+      "fontWeight": "bold",
+      "label": "Clock",
+      "padding": "10px 20px",
+      "visible": true,
+      "x": 1650,
+      "y": 20
+    },
+    "delay-timer": {
+      "anchor": "center",
+      "backgroundColor": "#0e0e10",
+      "borderRadius": 8,
+      "color": "#ffffff",
+      "fontSize": 28,
+      "fontWeight": "bold",
+      "label": "Ping Cooldown",
+      "padding": "15px 30px",
+      "visible": true,
+      "x": 1000,
+      "y": 66
+    },
+    "greeting": {
+      "anchor": "center",
+      "backgroundColor": "transparent",
+      "borderRadius": 0,
+      "color": "#ffffff",
+      "fontSize": 79.2,
+      "fontWeight": "bold",
+      "label": "Viewer Greeting",
+      "padding": "0",
+      "visible": true,
+      "x": 960,
+      "y": 540
+    },
+    "notification": {
+      "anchor": "center",
+      "backgroundColor": "#0e0e10",
+      "borderRadius": 8,
+      "color": "#ffffff",
+      "fontSize": 26.4,
+      "fontWeight": "normal",
+      "label": "Notification",
+      "padding": "10px 20px",
+      "visible": true,
+      "x": 960,
+      "y": 1040
+    },
+    "recent-viewers": {
+      "anchor": "top-left",
+      "backgroundColor": "#0e0e10",
+      "borderRadius": 8,
+      "color": "#ffffff",
+      "fontSize": 26.4,
+      "fontWeight": "normal",
+      "label": "Recent Viewers",
+      "padding": "15px",
+      "visible": false,
+      "x": 1650,
+      "y": 600
+    },
+    "steam-status": {
+      "anchor": "top-left",
+      "backgroundColor": "#0e0e10",
+      "borderRadius": 8,
+      "color": "#ffffff",
+      "fontSize": 29.7,
+      "fontWeight": "bold",
+      "label": "Steam Status",
+      "padding": "10px 15px",
+      "visible": true,
+      "x": 20,
+      "y": 20
+    }
+  },
+  "settings": {
+    "backgroundColor": "#0e0e10",
+    "canvasHeight": 1080,
+    "canvasWidth": 1920,
+    "timezone": "America/Chicago"
+  },
+  "text": {
+    "greeting-prefix": "Hello",
+    "local-time-label": "(my local time)",
+    "notification": "turn off notifications - this stream automatically restarts at midnight",
+    "ping-instruction": "(!ping in chat to ping me on discord)",
+    "recent-viewers-title": "Recent Viewers"
+  },
+  "version": 1
+}
