@@ -4,7 +4,6 @@ import time
 import logging
 import requests
 import os
-import threading
 from .config import Config
 
 logger = logging.getLogger(__name__)
@@ -200,74 +199,6 @@ def launch_overlay_browser():
                 )
                 logger.info(f"{browser_name} launched (PID: {process.pid})")
                 
-                # Route browser audio to stream_sink for FFmpeg capture
-                # Use a background thread to continuously monitor and route audio streams
-                # This is needed because audio streams are created when audio actually plays
-                def route_audio_streams():
-                    """Continuously route all sink inputs to stream_sink."""
-                    while True:
-                        try:
-                            # Get list of sink inputs
-                            result = subprocess.run(
-                                ['pactl', 'list', 'short', 'sink-inputs'],
-                                capture_output=True,
-                                text=True,
-                                timeout=2
-                            )
-                            if result.returncode == 0:
-                                # Move all sink inputs to stream_sink
-                                for line in result.stdout.split('\n'):
-                                    if line.strip():
-                                        parts = line.split('\t')
-                                        if len(parts) >= 2:
-                                            sink_input_id = parts[0]
-                                            # Get detailed info to find current sink
-                                            try:
-                                                info_result = subprocess.run(
-                                                    ['pactl', 'list', 'sink-inputs'],
-                                                    capture_output=True,
-                                                    text=True,
-                                                    timeout=2
-                                                )
-                                                # Find the sink for this input
-                                                current_section = False
-                                                current_sink = None
-                                                for info_line in info_result.stdout.split('\n'):
-                                                    if f'Sink Input #{sink_input_id}' in info_line:
-                                                        current_section = True
-                                                    elif current_section and 'Sink:' in info_line:
-                                                        current_sink = info_line.split('Sink:')[1].strip()
-                                                        break
-                                                    elif current_section and 'Sink Input #' in info_line and sink_input_id not in info_line:
-                                                        break
-                                                
-                                                # Move to stream_sink if not already there
-                                                if current_sink and 'stream_sink' not in current_sink:
-                                                    move_result = subprocess.run(
-                                                        ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
-                                                        capture_output=True,
-                                                        timeout=2
-                                                    )
-                                                    if move_result.returncode == 0:
-                                                        logger.info(f"Routed sink input {sink_input_id} to stream_sink (was: {current_sink})")
-                                            except Exception:
-                                                # Fallback: just try to move it
-                                                move_result = subprocess.run(
-                                                    ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
-                                                    capture_output=True,
-                                                    timeout=2
-                                                )
-                                                if move_result.returncode == 0:
-                                                    logger.info(f"Routed sink input {sink_input_id} to stream_sink")
-                        except Exception as e:
-                            logger.debug(f"Error routing audio streams: {e}")
-                        time.sleep(2)  # Check every 2 seconds
-                
-                # Start audio routing thread
-                audio_routing_thread = threading.Thread(target=route_audio_streams, daemon=True)
-                audio_routing_thread.start()
-                logger.info("Started audio routing monitor thread - will route all audio streams to stream_sink")
-                
                 # Use xdotool to ensure window is fullscreen and positioned correctly
                 try:
                     time.sleep(3)  # Wait for window to appear
@@ -344,58 +275,13 @@ def launch_overlay_browser():
                                 
                                 # Hide the cursor after dismissing banner
                                 time.sleep(2)  # Wait a bit more for banner to disappear
-                                # Move cursor off screen immediately
+                                # Park the cursor in the corner; FFmpeg never draws it (-draw_mouse 0)
                                 subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], timeout=1, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                
-                                # Always start background thread to keep cursor hidden (more reliable than unclutter)
-                                def keep_cursor_hidden():
-                                    while True:
-                                        time.sleep(0.5)  # Check more frequently
-                                        try:
-                                            subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], 
-                                                         timeout=0.3, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                        except:
-                                            pass
-                                
-                                cursor_thread = threading.Thread(target=keep_cursor_hidden, daemon=True)
-                                cursor_thread.start()
-                                logger.info("Started background thread to keep cursor hidden")
-                                
-                                # Also try unclutter as backup
-                                try:
-                                    # Kill any existing unclutter
-                                    subprocess.run(['pkill', '-f', 'unclutter'], timeout=1, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                    time.sleep(0.5)
-                                    # Start unclutter with very short idle time to hide cursor immediately
-                                    unclutter_proc = subprocess.Popen(
-                                        ['unclutter', '-idle', '0.01', '-root', '-noevents'],
-                                        stdout=subprocess.DEVNULL, 
-                                        stderr=subprocess.DEVNULL,
-                                        start_new_session=True
-                                    )
-                                    time.sleep(0.5)
-                                    # Verify it's running
-                                    if unclutter_proc.poll() is None:
-                                        logger.info("Started unclutter as backup cursor hider")
-                                except Exception as e:
-                                    logger.debug(f"Could not start unclutter (using thread fallback): {e}")
-                                    
+
                             except Exception as e:
                                 logger.debug(f"Could not dismiss Firefox banner automatically: {e}")
                                 # Still try to hide cursor
                                 subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], timeout=1, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                # Start background thread to keep cursor hidden
-                                def keep_cursor_hidden():
-                                    while True:
-                                        time.sleep(0.5)
-                                        try:
-                                            subprocess.run(['xdotool', 'mousemove', '--screen', '0', '2000', '2000'], 
-                                                         timeout=0.3, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-                                        except:
-                                            pass
-                                cursor_thread = threading.Thread(target=keep_cursor_hidden, daemon=True)
-                                cursor_thread.start()
-                                logger.info("Started background thread to keep cursor hidden (fallback)")
                     else:
                         logger.warning("Could not find browser window for fullscreen")
                 except Exception as e:

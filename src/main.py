@@ -205,76 +205,24 @@ class ForeverStream:
         """Start a background thread to continuously route all audio to stream_sink."""
         import subprocess
         
+        def pactl(*args):
+            result = subprocess.run(['pactl', *args], capture_output=True, text=True, timeout=2)
+            return [line.split('\t') for line in result.stdout.splitlines() if line.strip()]
+        
         def route_audio_streams():
             """Continuously route all sink inputs to stream_sink."""
             logger.info("Starting global audio routing monitor - will route all audio to stream_sink")
-            check_count = 0
             while True:
                 try:
-                    # Get list of sink inputs
-                    result = subprocess.run(
-                        ['pactl', 'list', 'short', 'sink-inputs'],
-                        capture_output=True,
-                        text=True,
-                        timeout=2
-                    )
-                    if result.returncode == 0:
-                        sink_inputs = [line.strip() for line in result.stdout.split('\n') if line.strip()]
-                        if sink_inputs:
-                            logger.debug(f"Found {len(sink_inputs)} sink input(s)")
-                        # Move all sink inputs to stream_sink
-                        for line in sink_inputs:
-                            parts = line.split('\t')
-                            if len(parts) >= 2:
-                                sink_input_id = parts[0]
-                                # Get detailed info to find current sink
-                                try:
-                                    info_result = subprocess.run(
-                                        ['pactl', 'list', 'sink-inputs'],
-                                        capture_output=True,
-                                        text=True,
-                                        timeout=2
-                                    )
-                                    # Find the sink for this input
-                                    current_section = False
-                                    current_sink = None
-                                    sink_input_found = False
-                                    app_name = None
-                                    for info_line in info_result.stdout.split('\n'):
-                                        if f'Sink Input #{sink_input_id}' in info_line:
-                                            current_section = True
-                                            sink_input_found = True
-                                        elif current_section and 'Sink:' in info_line:
-                                            current_sink = info_line.split('Sink:')[1].strip()
-                                        elif current_section and 'application.name' in info_line:
-                                            app_name = info_line.split('=')[1].strip().strip('"')
-                                        elif current_section and 'Sink Input #' in info_line and sink_input_id not in info_line:
-                                            break
-                                    
-                                    # Move to stream_sink if not already there
-                                    if sink_input_found and current_sink and 'stream_sink' not in current_sink:
-                                        move_result = subprocess.run(
-                                            ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
-                                            capture_output=True,
-                                            timeout=2
-                                        )
-                                        if move_result.returncode == 0:
-                                            logger.info(f"Routed sink input {sink_input_id} ({app_name or 'unknown'}) to stream_sink (was: {current_sink})")
-                                except Exception as e:
-                                    logger.debug(f"Error getting sink info for {sink_input_id}: {e}")
-                                    # Fallback: just try to move it
-                                    move_result = subprocess.run(
-                                        ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
-                                        capture_output=True,
-                                        timeout=2
-                                    )
-                                    if move_result.returncode == 0:
-                                        logger.info(f"Routed sink input {sink_input_id} to stream_sink (fallback method)")
-                    else:
-                        # Log periodically if no sink inputs found
-                        check_count += 1
-                        if check_count % 30 == 0:  # Every 60 seconds
-                            logger.debug("Audio routing monitor: No sink inputs found (this is normal if no audio is playing)")
+                    # Rows are: sink input id, index of the sink it plays to, client, driver, format
+                    sink_inputs = pactl('list', 'short', 'sink-inputs')
+                    if sink_inputs:
+                        sinks = {row[1]: row[0] for row in pactl('list', 'short', 'sinks')}
+                        stream_sink = sinks.get('stream_sink')
+                        for row in sink_inputs:
+                            if stream_sink is not None and row[1] != stream_sink:
+                                pactl('move-sink-input', row[0], 'stream_sink')
+                                logger.info(f"Routed sink input {row[0]} to stream_sink (was sink #{row[1]})")
                 except Exception as e:
                     logger.debug(f"Error in audio routing monitor: {e}")
                 time.sleep(2)  # Check every 2 seconds
