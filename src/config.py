@@ -28,6 +28,7 @@ class Config:
     OVERLAY_SERVER_HOST = os.getenv("OVERLAY_SERVER_HOST", "0.0.0.0")
     OVERLAY_SERVER_PORT = int(os.getenv("OVERLAY_SERVER_PORT", "8080"))
     WEBUI_PASSWORD = os.getenv("WEBUI_PASSWORD", "")
+    FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "")
     MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
     
     # Timezone
@@ -40,3 +41,4 @@ class Config:
     OVERLAY_DATA_DIR = os.getenv("OVERLAY_DATA_DIR", os.path.join(BASE_DIR, "overlays", "data"))
     OVERLAY_CONFIG_FILE = os.path.join(OVERLAY_DATA_DIR, "profile_config.json")
     OVERLAY_UPLOADS_DIR = os.path.join(OVERLAY_DATA_DIR, "uploads")
+    SESSION_KEY_FILE = os.path.join(OVERLAY_DATA_DIR, "session_key")
