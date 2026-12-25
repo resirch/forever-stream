@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forever Stream Layout Editor</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: #18181b;
+            color: #fafafa;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 20px;
+            background: #0e0e10;
+            border-bottom: 1px solid #2d2d35;
+            flex-shrink: 0;
+        }
+        header h1 { font-size: 18px; font-weight: 600; }
+        .header-actions { display: flex; gap: 10px; align-items: center; }
+        .header-actions a {
+            color: #a1a1aa;
+            text-decoration: none;
+            font-size: 13px;
+        }
+        .header-actions a:hover { color: #fff; }
+        button {
+            background: #9147ff;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+        }
+        button:hover { background: #7c3aed; }
+        button.secondary {
+            background: #2d2d35;
+            color: #e4e4e7;
+        }
+        button.secondary:hover { background: #3f3f46; }
+        .workspace {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+        }
+        .sidebar {
+            width: 260px;
+            background: #0e0e10;
+            border-right: 1px solid #2d2d35;
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+        .sidebar.right {
+            border-right: none;
+            border-left: 1px solid #2d2d35;
+        }
+        .sidebar h2 {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #71717a;
+            padding: 16px 16px 8px;
+        }
+        .element-list { list-style: none; }
+        .element-list li {
+            padding: 10px 16px;
+            cursor: pointer;
+            border-left: 3px solid transparent;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 14px;
+        }
+        .element-list li:hover { background: #1a1a1f; }
+        .element-list li.selected {
+            background: #1f1a2e;
+            border-left-color: #9147ff;
+        }
+        .element-list li.hidden-item { opacity: 0.45; }
+        .visibility-toggle {
+            background: none;
+            border: 1px solid #3f3f46;
+            color: #a1a1aa;
+            padding: 2px 8px;
+            font-size: 11px;
+            border-radius: 4px;
+        }
+        .canvas-area {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #111114;
+            overflow: auto;
+            padding: 24px;
+        }
+        .canvas-wrapper {
+            position: relative;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+            border: 1px solid #2d2d35;
+        }
+        #canvas {
+            position: relative;
+            width: 1920px;
+            height: 1080px;
+            background: #0e0e10;
+            transform-origin: top left;
+            overflow: hidden;
+        }
+        .editor-element {
+            position: absolute;
+            cursor: move;
+            user-select: none;
+            border: 2px dashed transparent;
+            min-width: 40px;
+            min-height: 20px;
+        }
+        .editor-element:hover { border-color: rgba(145, 71, 255, 0.4); }
+        .editor-element.selected { border-color: #9147ff; }
+        .editor-element.hidden-el { opacity: 0.3; pointer-events: none; }
+        .prop-group { padding: 8px 16px 16px; }
+        .prop-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            margin-bottom: 12px;
+        }
+        .prop-row label {
+            font-size: 12px;
+            color: #a1a1aa;
+        }
+        .prop-row input, .prop-row select, .prop-row textarea {
+            background: #18181b;
+            border: 1px solid #3f3f46;
+            color: #fafafa;
+            padding: 7px 10px;
+            border-radius: 5px;
+            font-size: 13px;
+            font-family: inherit;
+        }
+        .prop-row textarea { min-height: 60px; resize: vertical; }
+        .prop-row input[type="color"] { padding: 2px; height: 36px; cursor: pointer; }
+        .prop-row.inline {
+            flex-direction: row;
+            gap: 8px;
+        }
+        .prop-row.inline > div { flex: 1; }
+        .status-bar {
+            padding: 8px 20px;
+            background: #0e0e10;
+            border-top: 1px solid #2d2d35;
+            font-size: 12px;
+            color: #71717a;
+            flex-shrink: 0;
+        }
+        .status-bar.success { color: #4ade80; }
+        .status-bar.error { color: #f87171; }
+        .scale-control {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #a1a1aa;
+        }
+        .scale-control input { width: 80px; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Forever Stream Layout Editor</h1>
+        <div class="header-actions">
+            <div class="scale-control">
+                <label for="scaleSlider">Zoom</label>
+                <input type="range" id="scaleSlider" min="30" max="100" value="55">
+                <span id="scaleLabel">55%</span>
+            </div>
+            <a href="/" target="_blank">View Stream Overlay</a>
+            <button class="secondary" id="resetBtn">Reset Defaults</button>
+            <button id="saveBtn">Save &amp; Apply to Stream</button>
+        </div>
+    </header>
+
+    <div class="workspace">
+        <aside class="sidebar">
+            <h2>Elements</h2>
+            <ul class="element-list" id="elementList"></ul>
+        </aside>
+
+        <main class="canvas-area">
+            <div class="canvas-wrapper" id="canvasWrapper">
+                <div id="canvas"></div>
+            </div>
+        </main>
+
+        <aside class="sidebar right">
+            <h2>Properties</h2>
+            <div class="prop-group" id="propertiesPanel">
+                <p style="color:#71717a;font-size:13px;padding:8px 0;">Select an element to edit</p>
+            </div>
+        </aside>
+    </div>
+
+    <div class="status-bar" id="statusBar">Drag elements to reposition. Changes apply to the live stream when saved.</div>
+
+    <script src="/layout-engine.js"></script>
+    <script>
+        let layout = null;
+        let selectedId = null;
+        let dragState = null;
+        let scale = 0.55;
+
+        const canvas = document.getElementById('canvas');
+        const elementList = document.getElementById('elementList');
+        const propertiesPanel = document.getElementById('propertiesPanel');
+        const statusBar = document.getElementById('statusBar');
+        const canvasWrapper = document.getElementById('canvasWrapper');
+
+        const PREVIEW_CONTENT = {
+            'steam-status': '<div style="display:flex;align-items:center;gap:10px"><div style="width:12px;height:12px;border-radius:50%;background:#00ff00"></div><span style="font-weight:bold">Online</span></div><div style="margin-top:5px;opacity:0.8;font-size:0.8em">(!ping in chat to ping me on discord)</div>',
+            'clock': '<div style="font-family:Inter,monospace;font-variant-numeric:tabular-nums;text-align:center">14:32:05<div style="font-size:0.6em;opacity:0.8;margin-top:5px">(my local time)</div></div>',
+            'delay-timer': 'Ping Cooldown: 4:32',
+            'greeting': '<div style="text-align:center;text-shadow:2px 2px 4px rgba(0,0,0,0.8)">Hello <strong>ViewerName</strong><div style="width:80px;height:80px;border-radius:50%;border:3px solid white;margin:12px auto;background:#333"></div></div>',
+            'recent-viewers': '<h3 style="margin-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.3);padding-bottom:4px">Recent Viewers</h3><div>user1</div><div>user2</div>',
+            'notification': 'turn off notifications - this stream automatically restarts at midnight US Central Time'
+        };
+
+        function setStatus(msg, type) {
+            statusBar.textContent = msg;
+            statusBar.className = 'status-bar' + (type ? ' ' + type : '');
+        }
+
+        function updateScale() {
+            canvas.style.transform = `scale(${scale})`;
+            canvasWrapper.style.width = `${1920 * scale}px`;
+            canvasWrapper.style.height = `${1080 * scale}px`;
+            document.getElementById('scaleLabel').textContent = `${Math.round(scale * 100)}%`;
+        }
+
+        document.getElementById('scaleSlider').addEventListener('input', (e) => {
+            scale = parseInt(e.target.value, 10) / 100;
+            updateScale();
+        });
+
+        function renderCanvas() {
+            canvas.innerHTML = '';
+            if (layout.settings?.backgroundColor) {
+                canvas.style.background = layout.settings.backgroundColor;
+            }
+
+            Object.entries(layout.elements).forEach(([id, cfg]) => {
+                const el = document.createElement('div');
+                el.className = 'editor-element' + (cfg.visible === false ? ' hidden-el' : '') + (id === selectedId ? ' selected' : '');
+                el.dataset.id = id;
+                el.innerHTML = PREVIEW_CONTENT[id] || cfg.label || id;
+
+                LayoutEngine.applyElementLayout(el, cfg);
+                canvas.appendChild(el);
+
+                el.addEventListener('mousedown', (e) => startDrag(e, id));
+                el.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    selectElement(id);
+                });
+            });
+        }
+
+        function renderElementList() {
+            elementList.innerHTML = '';
+            Object.entries(layout.elements).forEach(([id, cfg]) => {
+                const li = document.createElement('li');
+                li.className = (id === selectedId ? 'selected' : '') + (cfg.visible === false ? ' hidden-item' : '');
+                li.innerHTML = `<span>${cfg.label || id}</span>`;
+                const toggle = document.createElement('button');
+                toggle.className = 'visibility-toggle';
+                toggle.textContent = cfg.visible === false ? 'Show' : 'Hide';
+                toggle.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    cfg.visible = cfg.visible === false;
+                    renderAll();
+                });
+                li.appendChild(toggle);
+                li.addEventListener('click', () => selectElement(id));
+                elementList.appendChild(li);
+            });
+        }
+
+        function selectElement(id) {
+            selectedId = id;
+            renderElementList();
+            renderCanvas();
+            renderProperties();
+        }
+
+        function renderProperties() {
+            if (!selectedId || !layout.elements[selectedId]) {
+                propertiesPanel.innerHTML = '<p style="color:#71717a;font-size:13px;padding:8px 0;">Select an element to edit</p>';
+                return;
+            }
+
+            const cfg = layout.elements[selectedId];
+            const textKeys = {
+                'notification': 'notification',
+                'steam-status': 'ping-instruction',
+                'clock': 'local-time-label',
+                'greeting': 'greeting-prefix',
+                'recent-viewers': 'recent-viewers-title'
+            };
+            const textKey = textKeys[selectedId];
+
+            propertiesPanel.innerHTML = `
+                <div class="prop-row"><label>Label</label><input type="text" value="${cfg.label || ''}" data-prop="label"></div>
+                <div class="prop-row inline">
+                    <div><label>X</label><input type="number" value="${cfg.x}" data-prop="x"></div>
+                    <div><label>Y</label><input type="number" value="${cfg.y}" data-prop="y"></div>
+                </div>
+                <div class="prop-row">
+                    <label>Anchor</label>
+                    <select data-prop="anchor">
+                        ${['top-left','center','top-right','bottom-left','bottom-right','bottom-center'].map(a =>
+                            `<option value="${a}" ${cfg.anchor === a ? 'selected' : ''}>${a}</option>`
+                        ).join('')}
+                    </select>
+                </div>
+                <div class="prop-row inline">
+                    <div><label>Font Size</label><input type="number" step="0.1" value="${cfg.fontSize}" data-prop="fontSize"></div>
+                    <div><label>Border Radius</label><input type="number" value="${cfg.borderRadius}" data-prop="borderRadius"></div>
+                </div>
+                <div class="prop-row">
+                    <label>Font Weight</label>
+                    <select data-prop="fontWeight">
+                        <option value="normal" ${cfg.fontWeight === 'normal' ? 'selected' : ''}>Normal</option>
+                        <option value="bold" ${cfg.fontWeight === 'bold' ? 'selected' : ''}>Bold</option>
+                        <option value="600" ${cfg.fontWeight === '600' ? 'selected' : ''}>Semi-bold</option>
+                    </select>
+                </div>
+                <div class="prop-row inline">
+                    <div><label>Text Color</label><input type="color" value="${cfg.color || '#ffffff'}" data-prop="color"></div>
+                    <div><label>Background</label><input type="color" value="${cfg.backgroundColor === 'transparent' ? '#0e0e10' : (cfg.backgroundColor || '#0e0e10')}" data-prop="backgroundColor"></div>
+                </div>
+                <div class="prop-row"><label>Padding</label><input type="text" value="${cfg.padding || ''}" data-prop="padding"></div>
+                ${textKey ? `<div class="prop-row"><label>Text Content</label><textarea data-text="${textKey}">${layout.text?.[textKey] || ''}</textarea></div>` : ''}
+            `;
+
+            propertiesPanel.querySelectorAll('[data-prop]').forEach(input => {
+                input.addEventListener('input', () => {
+                    const prop = input.dataset.prop;
+                    let val = input.value;
+                    if (['x', 'y', 'fontSize', 'borderRadius'].includes(prop)) val = parseFloat(val);
+                    if (prop === 'backgroundColor' && input.type === 'color') {
+                        // keep as hex
+                    }
+                    cfg[prop] = val;
+                    renderCanvas();
+                });
+            });
+
+            propertiesPanel.querySelectorAll('[data-text]').forEach(input => {
+                input.addEventListener('input', () => {
+                    if (!layout.text) layout.text = {};
+                    layout.text[input.dataset.text] = input.value;
+                    renderCanvas();
+                });
+            });
+        }
+
+        function startDrag(e, id) {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            const cfg = layout.elements[id];
+            const rect = canvas.getBoundingClientRect();
+            dragState = {
+                id,
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: cfg.x,
+                origY: cfg.y,
+                scale
+            };
+            selectElement(id);
+            document.addEventListener('mousemove', onDrag);
+            document.addEventListener('mouseup', endDrag);
+        }
+
+        function onDrag(e) {
+            if (!dragState) return;
+            const cfg = layout.elements[dragState.id];
+            const dx = (e.clientX - dragState.startX) / dragState.scale;
+            const dy = (e.clientY - dragState.startY) / dragState.scale;
+            cfg.x = Math.round(Math.max(0, Math.min(1920, dragState.origX + dx)));
+            cfg.y = Math.round(Math.max(0, Math.min(1080, dragState.origY + dy)));
+            renderCanvas();
+            renderProperties();
+        }
+
+        function endDrag() {
+            dragState = null;
+            document.removeEventListener('mousemove', onDrag);
+            document.removeEventListener('mouseup', endDrag);
+        }
+
+        function renderAll() {
+            renderElementList();
+            renderCanvas();
+            renderProperties();
+        }
+
+        async function loadLayoutData() {
+            layout = await LayoutEngine.loadLayout('/api/layout');
+            renderAll();
+        }
+
+        async function saveLayout() {
+            try {
+                const response = await fetch('/api/layout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(layout)
+                });
+                if (!response.ok) throw new Error(`Save failed: ${response.status}`);
+                setStatus('Layout saved and applied to live stream.', 'success');
+            } catch (err) {
+                setStatus(`Error saving layout: ${err.message}`, 'error');
+            }
+        }
+
+        document.getElementById('saveBtn').addEventListener('click', saveLayout);
+        document.getElementById('resetBtn').addEventListener('click', async () => {
+            if (!confirm('Reset layout to defaults? This will overwrite your current layout.')) return;
+            try {
+                const response = await fetch('/api/layout/reset', { method: 'POST' });
+                if (!response.ok) throw new Error('Reset failed');
+                layout = await response.json();
+                selectedId = null;
+                renderAll();
+                setStatus('Layout reset to defaults and applied to stream.', 'success');
+            } catch (err) {
+                setStatus(`Error resetting: ${err.message}`, 'error');
+            }
+        });
+
+        canvas.addEventListener('click', () => {
+            selectedId = null;
+            renderElementList();
+            renderCanvas();
+            renderProperties();
+        });
+
+        loadLayoutData();
+        updateScale();
+    </script>
+</body>
+</html>
