@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y \
     xdotool \
     wmctrl \
     unclutter \
+    tzdata \
     libnss3 \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
@@ -93,6 +94,11 @@ RUN ARCH=$(dpkg --print-architecture) && \
         apt-get update && apt-get install -y firefox-esr || apt-get install -y firefox || true && \
         rm -rf /var/lib/apt/lists/*; \
     fi
+
+# Suppress Firefox first-run / welcome dialogs via enterprise policy
+RUN mkdir -p /opt/firefox/distribution && \
+    printf '%s\n' '{"policies":{"OverrideFirstRunPage":"","DisableTelemetry":true}}' \
+    > /opt/firefox/distribution/policies.json
 
 # Set working directory
 WORKDIR /app

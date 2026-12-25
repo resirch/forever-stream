@@ -6,7 +6,10 @@
 
     const state = {
         config: null,
-        steamStatus: 'offline',
+        layout: null,
+        steamStatus: null,
+        clockSecond: null,
+        arranging: false,
         audioUnlocked: false,
         greetingTimeout: null,
         pingInterval: null,
@@ -129,8 +132,9 @@
         const layout = cfg.layout || {};
         const root = document.documentElement.style;
 
-        const topBar = layout.topBar !== false;
-        const bottomBar = layout.bottomBar !== false;
+        const custom = isCustom();
+        const topBar = !custom && layout.topBar !== false;
+        const bottomBar = !custom && layout.bottomBar !== false;
         const topHeight = Number(layout.topHeight) || 96;
         const bottomHeight = Number(layout.bottomHeight) || 110;
         root.setProperty('--top-height', `${topHeight}px`);
@@ -152,6 +156,7 @@
         const mediaUrl = (banner.mediaUrl || '').trim();
         let mode = banner.mode || 'gradient';
         if ((mode === 'image' || mode === 'video') && !mediaUrl) mode = 'gradient';
+        if (custom && !cfg.customBanner) mode = 'solid';  // not shown, so don't animate it
         $('banner').className = `banner mode-${mode} motion-${banner.motion || 'drift'}`;
 
         const img = $('bannerImage');
@@ -190,15 +195,64 @@
             a: banner.colorA || '#5c16c5',
             b: banner.colorB || '#1f69ff',
         });
+        applyStyle();
         renderStatus();
-        updateClock();
+        updateClock(true);
+    }
+
+    function isCustom() {
+        return !!state.config && state.config.style === 'custom';
+    }
+
+    // Switches between the offline screen and the freely placed elements of layout.json.
+    function applyStyle() {
+        const custom = isCustom();
+        const stage = $('stage');
+        const layer = $('customLayer');
+        stage.classList.toggle('custom-style', custom);
+        stage.classList.toggle('with-banner', !!(state.config && state.config.customBanner));
+        layer.classList.toggle('hidden', !custom);
+        layer.classList.toggle('arranging', state.arranging);
+        const settings = (state.layout && state.layout.settings) || {};
+        stage.style.background = custom ? settings.backgroundColor || '' : '';
+        $('middle').style.background = custom ? settings.backgroundColor || '' : '';
+        if (state.layout) LayoutEngine.applyLayout(layer, state.layout, state.arranging);
+        if (state.arranging) showSamples();
+    }
+
+    function applyLayout(layout) {
+        if (!layout || typeof layout !== 'object') return;
+        state.layout = layout;
+        applyStyle();
+        updateClock(true);
+    }
+
+    // Example content, so that elements that are usually empty can be placed in the editor.
+    function showSamples() {
+        if (!$('customGreetingUsername').textContent) $('customGreetingUsername').textContent = 'ViewerName';
+        const avatar = $('customGreetingAvatar');
+        if (!avatar.src) avatar.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+        avatar.classList.remove('hidden');
+        if (!state.pingInterval) $('customPing').textContent = 'Ping Cooldown: 4:32';
+        if (!$('customViewersList').childElementCount) renderViewers({ viewers: [{ username: 'viewer1' }, { username: 'viewer2' }] });
+    }
+
+    function renderViewers(data) {
+        if (!data || !data.viewers) return;
+        $('customViewersList').replaceChildren(...data.viewers.map((viewer) => {
+            const item = document.createElement('div');
+            item.className = 'custom-viewer';
+            item.textContent = viewer.username;
+            return item;
+        }));
     }
 
     function renderStatus(data) {
         if (data && data.status) state.steamStatus = String(data.status).toLowerCase();
         const card = section('card');
-        const online = state.steamStatus === 'online';
-        const label = online ? 'online' : state.steamStatus.replace(/_/g, ' ');
+        const status = state.steamStatus || 'offline';
+        const online = status === 'online';
+        const label = online ? 'online' : status.replace(/_/g, ' ');
         const title = online ? (card.onlineTitle || '') : (card.offlineTitle || '');
         const dotClass = 'status-dot' + (online ? ' online' : '');
         $('statusDot').className = dotClass;
@@ -207,28 +261,44 @@
         $('cardStatusText').textContent = label.toUpperCase();
         $('statusHint').textContent = title;
         $('cardTitle').textContent = title;
+        if (state.steamStatus) $('customStatusText').textContent = label.charAt(0).toUpperCase() + label.slice(1);
+        $('customStatusDot').classList.toggle('online', online);
+        $('customPingHint').classList.toggle('visible', online || state.arranging);
     }
 
-    function updateClock() {
-        const card = section('card');
+    function formatTime(now, timeZone, hour12) {
         const opts = {
-            timeZone: card.timezone || 'America/Chicago',
-            hour12: !!card.hour12,
+            timeZone: timeZone || 'America/Chicago',
+            hour12: !!hour12,
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',
         };
-        let text;
         try {
-            text = new Date().toLocaleTimeString('en-US', opts);
+            return now.toLocaleTimeString('en-US', opts);
         } catch (err) {
             delete opts.timeZone;
-            text = new Date().toLocaleTimeString('en-US', opts);
+            return now.toLocaleTimeString('en-US', opts);
         }
+    }
+
+    // Checked four times a second so that no second is skipped, drawn once a second.
+    function updateClock(force) {
+        const now = new Date();
+        const second = Math.floor(now.getTime() / 1000);
+        if (!force && second === state.clockSecond) return;
+        state.clockSecond = second;
+        const card = section('card');
+        if (isCustom()) {
+            const settings = (state.layout && state.layout.settings) || {};
+            $('customClockTime').textContent = formatTime(now, settings.timezone, false);
+            return;
+        }
+        const text = formatTime(now, card.timezone, card.hour12);
         $('clockTime').textContent = text;
         $('cardClockTime').textContent = text;
     }
-    setInterval(updateClock, 1000);
+    setInterval(updateClock, 250);
     updateClock();
 
     function unlockAudio() {
@@ -255,15 +325,13 @@
         const cfg = section('greeting');
         if (cfg.enabled === false || !data || !data.username) return;
 
-        $('greetingUsername').textContent = data.username;
-        const avatar = $('greetingAvatar');
-        if (data.profile_picture) {
-            avatar.src = data.profile_picture;
-            avatar.classList.remove('hidden');
-        } else {
-            avatar.classList.add('hidden');
-        }
-        $('greeting').classList.add('visible');
+        ['greeting', 'customGreeting'].forEach((id) => {
+            $(`${id}Username`).textContent = data.username;
+            const avatar = $(`${id}Avatar`);
+            if (data.profile_picture) avatar.src = data.profile_picture;
+            avatar.classList.toggle('hidden', !data.profile_picture && !(state.arranging && id === 'customGreeting'));
+            $(id).classList.add('visible');
+        });
 
         const playSound = !IS_PREVIEW && (data.test ? !!data.play_sound : true);
         const volume = Math.max(0, Math.min(1, Number(cfg.soundVolume ?? 0.2)));
@@ -279,31 +347,35 @@
         clearTimeout(state.greetingTimeout);
         state.greetingTimeout = setTimeout(() => {
             $('greeting').classList.remove('visible');
+            $('customGreeting').classList.remove('visible');
         }, Math.max(3, Number(cfg.durationSec) || 15) * 1000);
     }
 
-    function startPingTimer(seconds) {
-        let remaining = Number(seconds);
-        if (!remaining) return;
+    function startPingTimer(seconds, endsAtSeconds) {
+        if (!Number(seconds) && !endsAtSeconds) return;
+        const endsAt = endsAtSeconds ? endsAtSeconds * 1000 : Date.now() + Number(seconds) * 1000;
         const label = section('pingTimer').label || 'ping cooldown';
         const rows = [$('cardPingRow'), $('topPing')];
         clearInterval(state.pingInterval);
         rows.forEach((row) => row.classList.remove('hidden'));
+        $('customPing').classList.add('visible');
 
         const tick = () => {
-            const m = Math.floor(remaining / 60);
-            const s = remaining % 60;
-            const text = `${label} ${m}:${String(s).padStart(2, '0')}`;
+            const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+            const time = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
+            const text = `${label} ${time}`;
             $('cardPingText').textContent = text;
             $('topPing').textContent = `· ${text}`;
+            $('customPing').textContent = `Ping Cooldown: ${time}`;
             if (remaining <= 0) {
                 rows.forEach((row) => row.classList.add('hidden'));
+                $('customPing').classList.remove('visible');
                 clearInterval(state.pingInterval);
+                state.pingInterval = null;
             }
-            remaining--;
         };
+        state.pingInterval = setInterval(tick, 250);
         tick();
-        state.pingInterval = setInterval(tick, 1000);
     }
 
     window.addEventListener('message', (event) => {
@@ -311,7 +383,10 @@
         const msg = event.data || {};
         if (msg.type === 'preview_config' && msg.config) {
             state.draftActive = !!msg.isDraft;
+            state.arranging = msg.config.style === 'custom';
+            if (msg.layout) state.layout = msg.layout;
             applyConfig(msg.config);
+            window.parent.postMessage({ type: 'preview_applied' }, window.location.origin);
         } else if (msg.type === 'preview_greeting') {
             showGreeting(msg.data);
         } else if (msg.type === 'preview_ping') {
@@ -323,7 +398,12 @@
 
     fetch('/api/config')
         .then((res) => (res.ok ? res.json() : null))
-        .then((cfg) => cfg && applyConfig(cfg))
+        .then((cfg) => cfg && !state.config && applyConfig(cfg))
+        .catch(() => {});
+
+    fetch('/api/layout')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((layout) => layout && !state.layout && applyLayout(layout))
         .catch(() => {});
 
     if (typeof io === 'function') {
@@ -332,8 +412,13 @@
             if (IS_PREVIEW && state.draftActive) return;
             applyConfig(cfg);
         });
+        socket.on('layout_update', (layout) => {
+            if (IS_PREVIEW && state.draftActive) return;
+            applyLayout(layout);
+        });
         socket.on('steam_status', renderStatus);
+        socket.on('recent_viewers', renderViewers);
         socket.on('viewer_join', showGreeting);
-        socket.on('ping_timer_start', (data) => data && startPingTimer(data.seconds));
+        socket.on('ping_timer_start', (data) => data && startPingTimer(data.seconds, data.ends_at));
     }
 })();

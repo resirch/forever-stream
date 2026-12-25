@@ -4,7 +4,10 @@
     const $ = (id) => document.getElementById(id);
     const previewFrame = $('previewFrame');
     let config = null;
-    let dirty = false;
+    let layout = null;
+    let selectedId = null;
+    let configDirty = false;
+    let layoutDirty = false;
     let toastTimer = null;
 
     function toast(msg) {
@@ -29,9 +32,10 @@
         cur[keys[keys.length - 1]] = value;
     }
 
-    function setDirty(flag) {
-        dirty = flag;
-        $('dirtyBadge').classList.toggle('hidden', !flag);
+    function setDirty(changes) {
+        if ('config' in changes) configDirty = changes.config;
+        if ('layout' in changes) layoutDirty = changes.layout;
+        $('dirtyBadge').classList.toggle('hidden', !configDirty && !layoutDirty);
     }
 
     function postToPreview(msg) {
@@ -41,7 +45,7 @@
     }
 
     function pushPreview() {
-        if (config) postToPreview({ type: 'preview_config', config, isDraft: dirty });
+        if (config) postToPreview({ type: 'preview_config', config, layout, isDraft: configDirty || layoutDirty });
     }
 
     async function api(url, options = {}) {
@@ -60,6 +64,12 @@
             const val = getPath(config, el.dataset.display);
             el.textContent = val === undefined ? '' : `${val}${el.dataset.suffix || ''}`;
         });
+        const custom = config.style === 'custom';
+        document.querySelectorAll('[data-style]').forEach((el) => {
+            el.classList.toggle('hidden', el.dataset.style !== config.style);
+        });
+        $('bannerGroup').classList.toggle('hidden', custom && !config.customBanner);
+        $('dragLayer').classList.toggle('hidden', !custom);
         const mode = getPath(config, 'banner.mode');
         $('mediaFields').classList.toggle('hidden', mode !== 'image' && mode !== 'video');
         $('gradientFields').classList.toggle('hidden', mode === 'image' || mode === 'video');
@@ -71,11 +81,16 @@
             if (el.type === 'checkbox') el.checked = !!val;
             else el.value = val == null ? '' : String(val);
         });
+        document.querySelectorAll('[data-layout]').forEach((el) => {
+            el.value = getPath(layout, el.dataset.layout) || '';
+        });
         refreshDerived();
+        renderElements();
+        renderProperties();
     }
 
     function onEdit() {
-        setDirty(true);
+        setDirty({ config: true });
         refreshDerived();
         pushPreview();
     }
@@ -90,6 +105,222 @@
             setPath(config, el.dataset.path, value);
             onEdit();
         });
+    });
+
+    // ---- Custom layout: element list, properties, and dragging in the preview ----
+
+    const ANCHORS = ['top-left', 'center', 'top-right', 'bottom-left', 'bottom-right', 'bottom-center'];
+    const WEIGHTS = [['normal', 'Normal'], ['600', 'Semi-bold'], ['bold', 'Bold']];
+    const TEXT_KEYS = {
+        'notification': ['notification', 'Text'],
+        'steam-status': ['ping-instruction', 'Text when Steam is online'],
+        'clock': ['local-time-label', 'Clock label'],
+        'greeting': ['greeting-prefix', 'Prefix'],
+        'recent-viewers': ['recent-viewers-title', 'Title'],
+    };
+
+    function onLayoutEdit() {
+        setDirty({ layout: true });
+        pushPreview();
+    }
+
+    function selectElement(id) {
+        selectedId = id;
+        renderElements();
+        renderProperties();
+        placeBoxes();
+    }
+
+    function renderElements() {
+        $('elementList').replaceChildren(...Object.entries(layout.elements).map(([id, cfg]) => {
+            const li = document.createElement('li');
+            li.classList.toggle('selected', id === selectedId);
+            li.classList.toggle('off', cfg.visible === false);
+            const name = document.createElement('span');
+            name.textContent = cfg.label || id;
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'btn';
+            toggle.textContent = cfg.visible === false ? 'Show' : 'Hide';
+            toggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                cfg.visible = cfg.visible === false;
+                renderElements();
+                onLayoutEdit();
+            });
+            li.append(name, toggle);
+            li.addEventListener('click', () => selectElement(id));
+            return li;
+        }));
+    }
+
+    function field(label, input) {
+        const wrap = document.createElement('label');
+        wrap.className = 'field';
+        const span = document.createElement('span');
+        span.textContent = label;
+        wrap.append(span, input);
+        return wrap;
+    }
+
+    function control(tag, attrs, value, onInput) {
+        const el = document.createElement(tag);
+        Object.assign(el, attrs);
+        el.value = value == null ? '' : String(value);
+        el.addEventListener('input', () => {
+            onInput(el.value);
+            onLayoutEdit();
+        });
+        return el;
+    }
+
+    function select(options, value, onInput) {
+        const el = document.createElement('select');
+        options.forEach(([val, text]) => el.add(new Option(text, val)));
+        if (!options.some(([val]) => val === String(value))) el.add(new Option(value, value));
+        el.value = String(value);
+        el.addEventListener('change', () => {
+            onInput(el.value);
+            onLayoutEdit();
+        });
+        return el;
+    }
+
+    function pair(...children) {
+        const row = document.createElement('div');
+        row.className = 'pair';
+        row.append(...children);
+        return row;
+    }
+
+    function renderProperties() {
+        const panel = $('propertiesPanel');
+        const title = document.createElement('h3');
+        title.textContent = 'Selected element';
+        const cfg = selectedId && layout.elements[selectedId];
+        if (!cfg) {
+            const hint = document.createElement('span');
+            hint.textContent = 'Select an element in the list or in the preview.';
+            panel.replaceChildren(title, hint);
+            return;
+        }
+        const number = (key, attrs = {}) => control('input', { type: 'number', name: key, step: 'any', ...attrs }, cfg[key], (v) => {
+            if (v !== '' && Number.isFinite(Number(v))) cfg[key] = Number(v);
+        });
+        const hex = (value) => (/^#[0-9a-f]{6}$/i.test(value) ? value : '#0e0e10');
+        const background = control('input', { type: 'color', name: 'backgroundColor' }, hex(cfg.backgroundColor), (v) => {
+            cfg.backgroundColor = v;
+            clear.checked = false;
+        });
+        const clear = document.createElement('input');
+        clear.type = 'checkbox';
+        clear.checked = cfg.backgroundColor === 'transparent';
+        clear.addEventListener('change', () => {
+            cfg.backgroundColor = clear.checked ? 'transparent' : background.value;
+            onLayoutEdit();
+        });
+        const clearLabel = document.createElement('label');
+        clearLabel.className = 'check';
+        clearLabel.append(clear, 'No background');
+
+        const parts = [
+            title,
+            field('Name in this list', control('input', { type: 'text', name: 'label', maxLength: 60 }, cfg.label, (v) => {
+                cfg.label = v;
+                renderElements();
+            })),
+            pair(field('X', number('x', { min: 0, max: 1920 })), field('Y', number('y', { min: 0, max: 1080 }))),
+            field('Anchor', select(ANCHORS.map((a) => [a, a]), cfg.anchor, (v) => { cfg.anchor = v; })),
+            pair(field('Font size', number('fontSize', { min: 1, max: 400 })), field('Corner radius', number('borderRadius', { min: 0 }))),
+            field('Font weight', select(WEIGHTS, cfg.fontWeight, (v) => { cfg.fontWeight = v; })),
+            pair(
+                field('Text color', control('input', { type: 'color', name: 'color' }, hex(cfg.color), (v) => { cfg.color = v; })),
+                field('Background', background),
+            ),
+            clearLabel,
+            field('Padding', control('input', { type: 'text', name: 'padding' }, cfg.padding, (v) => { cfg.padding = v; })),
+        ];
+        if (TEXT_KEYS[selectedId]) {
+            const [key, label] = TEXT_KEYS[selectedId];
+            parts.push(field(label, control('textarea', { name: 'text', maxLength: 300 }, layout.text[key], (v) => { layout.text[key] = v; })));
+        }
+        panel.replaceChildren(...parts);
+    }
+
+    // Boxes lie over the preview and follow the elements as the overlay really draws them.
+    function placeBoxes() {
+        const doc = previewFrame.contentDocument;
+        if (!doc || !layout || !config || config.style !== 'custom') return;
+        const boxes = [];
+        doc.querySelectorAll('[data-element-id]').forEach((el) => {
+            const id = el.dataset.elementId;
+            const rect = el.getBoundingClientRect();
+            const box = $('dragLayer').querySelector(`[data-id="${id}"]`) || document.createElement('div');
+            box.dataset.id = id;
+            box.title = layout.elements[id] ? layout.elements[id].label : id;
+            box.className = `drag-box${id === selectedId ? ' selected' : ''}`;
+            box.style.left = `${rect.left}px`;
+            box.style.top = `${rect.top}px`;
+            box.style.width = `${rect.width}px`;
+            box.style.height = `${rect.height}px`;
+            boxes.push(box);
+        });
+        boxes.forEach((box) => {
+            if (!box.parentElement) $('dragLayer').append(box);
+        });
+    }
+
+    $('dragLayer').addEventListener('pointerdown', (e) => {
+        const box = e.target.closest('.drag-box');
+        if (!box) {
+            selectElement(null);
+            return;
+        }
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const cfg = layout.elements[box.dataset.id];
+        const start = { px: e.clientX, py: e.clientY, x: cfg.x, y: cfg.y };
+        const scale = $('dragLayer').clientWidth / 1920;
+        const clamp = (value, max) => Math.round(Math.max(0, Math.min(max, value)));
+        selectElement(box.dataset.id);
+        box.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+            cfg.x = clamp(start.x + (ev.clientX - start.px) / scale, 1920);
+            cfg.y = clamp(start.y + (ev.clientY - start.py) / scale, 1080);
+            const panel = $('propertiesPanel');
+            panel.querySelector('[name="x"]').value = cfg.x;
+            panel.querySelector('[name="y"]').value = cfg.y;
+            onLayoutEdit();
+        };
+        const stop = () => {
+            box.removeEventListener('pointermove', move);
+            box.removeEventListener('pointerup', stop);
+            box.removeEventListener('pointercancel', stop);
+        };
+        box.addEventListener('pointermove', move);
+        box.addEventListener('pointerup', stop);
+        box.addEventListener('pointercancel', stop);
+    });
+
+    document.querySelectorAll('[data-layout]').forEach((el) => {
+        el.addEventListener('input', () => {
+            setPath(layout, el.dataset.layout, el.value);
+            onLayoutEdit();
+        });
+    });
+
+    window.addEventListener('message', (event) => {
+        if (event.origin === window.location.origin && event.data && event.data.type === 'preview_applied') placeBoxes();
+    });
+    new ResizeObserver(() => requestAnimationFrame(placeBoxes)).observe($('previewBox'));
+
+    // The lowest zoom step fits the preview to the window.
+    $('zoomSlider').addEventListener('input', (e) => {
+        const zoom = Number(e.target.value);
+        const fit = zoom === Number(e.target.min);
+        $('previewBox').classList.toggle('zoomed', !fit);
+        $('previewBox').style.width = fit ? '' : `${(1920 * zoom) / 100}px`;
+        $('zoomLabel').textContent = fit ? 'Fit' : `${zoom}%`;
     });
 
     async function loadUploads() {
@@ -161,13 +392,15 @@
 
     $('saveBtn').addEventListener('click', async () => {
         try {
-            const data = await api('/api/config', {
+            const post = (url, body) => api(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(config),
+                body: JSON.stringify(body),
             });
-            config = data.config;
-            setDirty(false);
+            // The layout goes first, so that switching the style shows the new one right away.
+            if (layoutDirty) layout = (await post('/api/layout', layout)).layout;
+            config = (await post('/api/config', config)).config;
+            setDirty({ config: false, layout: false });
             hydrate();
             pushPreview();
             toast('Saved');
@@ -177,11 +410,17 @@
     });
 
     $('resetBtn').addEventListener('click', async () => {
-        if (!confirm('Reset everything to defaults?')) return;
+        const custom = config.style === 'custom';
+        const question = custom ? 'Reset the custom layout to its defaults?' : 'Reset everything except the custom layout to defaults?';
+        if (!confirm(question)) return;
         try {
-            const data = await api('/api/config/reset', { method: 'POST' });
-            config = data.config;
-            setDirty(false);
+            if (custom) {
+                layout = (await api('/api/layout/reset', { method: 'POST' })).layout;
+                setDirty({ layout: false });
+            } else {
+                config = (await api('/api/config/reset', { method: 'POST' })).config;
+                setDirty({ config: false });
+            }
             hydrate();
             pushPreview();
             toast('Reset');
@@ -221,9 +460,10 @@
 
     (async () => {
         try {
-            const [auth, cfg] = await Promise.all([api('/api/auth/status'), api('/api/config')]);
+            const [auth, cfg, saved] = await Promise.all([api('/api/auth/status'), api('/api/config'), api('/api/layout')]);
             if (auth.auth_required && !auth.authenticated) $('authModal').classList.remove('hidden');
             config = cfg;
+            layout = saved;
             hydrate();
             pushPreview();
             loadUploads();
