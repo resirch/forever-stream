@@ -31,7 +31,11 @@ class DiscordClient:
                 "username": "Twitch Stream Bot"
             }
             try:
-                response = session.post(self.webhook_url, json=payload, timeout=10)
+                try:
+                    response = session.post(self.webhook_url, json=payload, timeout=10)
+                except requests.exceptions.ConnectionError:
+                    # The reused connection may have died while chat was quiet
+                    response = session.post(self.webhook_url, json=payload, timeout=10)
                 if response.status_code == 429:
                     time.sleep(min(float(response.headers.get("Retry-After", 1)), 60))
                     response = session.post(self.webhook_url, json=payload, timeout=10)
