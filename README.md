@@ -39,7 +39,7 @@ This application creates an automated Twitch stream that:
    - Launches Firefox in kiosk mode on Xvfb display
    - Displays the overlay HTML page
    - Automatically dismisses Firefox security warnings
-   - Hides cursor using unclutter
+   - Parks the cursor off to the corner (FFmpeg does not capture it)
 
 5. **Twitch Client** (`src/twitch_client.py`)
    - Fetches channel ID from Twitch Helix API
@@ -408,7 +408,7 @@ The application uses PulseAudio for audio routing and capture:
 - Xvfb (X Virtual Framebuffer) provides headless X server
 - Fluxbox window manager manages browser window
 - Firefox runs in kiosk mode, displaying overlay
-- Unclutter hides the mouse cursor
+- FFmpeg captures without the mouse cursor (`-draw_mouse 0`)
 
 ### Network
 
