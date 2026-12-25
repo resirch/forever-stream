@@ -221,8 +221,9 @@ class ForeverStream:
                         stream_sink = sinks.get('stream_sink')
                         for row in sink_inputs:
                             if stream_sink is not None and row[1] != stream_sink:
-                                pactl('move-sink-input', row[0], 'stream_sink')
-                                logger.info(f"Routed sink input {row[0]} to stream_sink (was sink #{row[1]})")
+                                move = subprocess.run(['pactl', 'move-sink-input', row[0], 'stream_sink'], capture_output=True, timeout=2)
+                                if move.returncode == 0:
+                                    logger.info(f"Routed sink input {row[0]} to stream_sink (was sink #{row[1]})")
                 except Exception as e:
                     logger.debug(f"Error in audio routing monitor: {e}")
                 time.sleep(2)  # Check every 2 seconds
