@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "settings": {
+    "backgroundColor": "#0e0e10",
+    "timezone": "America/Chicago",
+    "canvasWidth": 1920,
+    "canvasHeight": 1080
+  },
+  "elements": {
+    "steam-status": {
+      "label": "Steam Status",
+      "visible": true,
+      "x": 20,
+      "y": 20,
+      "anchor": "top-left",
+      "fontSize": 29.7,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "backgroundColor": "#0e0e10",
+      "padding": "10px 15px",
+      "borderRadius": 8
+    },
+    "clock": {
+      "label": "Clock",
+      "visible": true,
+      "x": 1900,
+      "y": 20,
+      "anchor": "top-right",
+      "fontSize": 39.6,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "backgroundColor": "#0e0e10",
+      "padding": "10px 20px",
+      "borderRadius": 8
+    },
+    "delay-timer": {
+      "label": "Ping Cooldown",
+      "visible": true,
+      "x": 960,
+      "y": 20,
+      "anchor": "center",
+      "fontSize": 28,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "backgroundColor": "#0e0e10",
+      "padding": "15px 30px",
+      "borderRadius": 8
+    },
+    "greeting": {
+      "label": "Viewer Greeting",
+      "visible": true,
+      "x": 960,
+      "y": 540,
+      "anchor": "center",
+      "fontSize": 79.2,
+      "fontWeight": "bold",
+      "color": "#ffffff",
+      "backgroundColor": "transparent",
+      "padding": "0",
+      "borderRadius": 0
+    },
+    "recent-viewers": {
+      "label": "Recent Viewers",
+      "visible": false,
+      "x": 1650,
+      "y": 600,
+      "anchor": "top-left",
+      "fontSize": 26.4,
+      "fontWeight": "normal",
+      "color": "#ffffff",
+      "backgroundColor": "#0e0e10",
+      "padding": "15px",
+      "borderRadius": 8
+    },
+    "notification": {
+      "label": "Notification",
+      "visible": true,
+      "x": 960,
+      "y": 1040,
+      "anchor": "center",
+      "fontSize": 26.4,
+      "fontWeight": "normal",
+      "color": "#ffffff",
+      "backgroundColor": "#0e0e10",
+      "padding": "10px 20px",
+      "borderRadius": 8
+    }
+  },
+  "text": {
+    "local-time-label": "(my local time)",
+    "ping-instruction": "(!ping in chat to ping me on discord)",
+    "notification": "turn off notifications - this stream automatically restarts at midnight US Central Time",
+    "greeting-prefix": "Hello",
+    "recent-viewers-title": "Recent Viewers"
+  }
+}

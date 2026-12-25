@@ -62,6 +62,31 @@
                 <span id="footer" class="footer"></span>
             </footer>
 
+            <!-- Custom layout style: elements placed freely by overlays/layout.json -->
+            <div id="customLayer" class="custom-layer hidden">
+                <div class="custom-element" data-element-id="steam-status">
+                    <div class="custom-status">
+                        <div id="customStatusDot" class="custom-dot"></div>
+                        <span id="customStatusText" class="custom-status-text">Checking...</span>
+                    </div>
+                    <div id="customPingHint" class="custom-ping-hint" data-text="ping-instruction"></div>
+                </div>
+                <div class="custom-element custom-clock" data-element-id="clock">
+                    <div id="customClockTime" class="custom-clock-time">--:--:--</div>
+                    <div class="custom-clock-label" data-text="local-time-label"></div>
+                </div>
+                <div id="customPing" class="custom-element custom-ping" data-element-id="delay-timer"></div>
+                <div id="customGreeting" class="custom-element custom-greeting" data-element-id="greeting">
+                    <div class="custom-greeting-text"><span data-text="greeting-prefix">Hello</span> <span id="customGreetingUsername"></span></div>
+                    <img id="customGreetingAvatar" class="custom-greeting-avatar hidden" alt="">
+                </div>
+                <div class="custom-element custom-viewers" data-element-id="recent-viewers">
+                    <h3 data-text="recent-viewers-title">Recent Viewers</h3>
+                    <div id="customViewersList"></div>
+                </div>
+                <div class="custom-element custom-notification" data-element-id="notification" data-text="notification"></div>
+            </div>
+
             <audio id="greetingSound" preload="auto">
                 <source src="/assets/sound.mp3" type="audio/mpeg">
             </audio>
@@ -69,6 +94,7 @@
     </div>
 
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="/overlays/layout-engine.js"></script>
     <script src="/overlays/overlay.js"></script>
 </body>
 </html>

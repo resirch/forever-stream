@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y \
     wget \
     bzip2 \
     xz-utils \
+    tzdata \
     gnupg \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -93,6 +94,11 @@ RUN ARCH=$(dpkg --print-architecture) && \
         apt-get update && apt-get install -y firefox-esr || apt-get install -y firefox || true && \
         rm -rf /var/lib/apt/lists/*; \
     fi
+
+# Suppress Firefox first-run / welcome dialogs via enterprise policy
+RUN mkdir -p /opt/firefox/distribution && \
+    printf '%s\n' '{"policies":{"OverrideFirstRunPage":"","DisableTelemetry":true}}' \
+    > /opt/firefox/distribution/policies.json
 
 # Set working directory
 WORKDIR /app

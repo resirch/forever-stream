@@ -260,8 +260,8 @@ class FFmpegStreamer:
             return False
     
     def restart_stream(self):
-        """Restart the stream (for 24-hour cycle)."""
-        logger.info("Restarting stream (24-hour cycle)")
+        """Restart the stream (scheduled daily at midnight in the configured timezone)."""
+        logger.info("Restarting stream (scheduled midnight)")
         self.stop_stream()
         time.sleep(5)  # Wait a bit before restarting
         return self.start_stream()
