@@ -18,6 +18,7 @@ from .profile_config import (
     reset_profile_config,
     save_profile_config,
 )
+from .session_key import load_session_key
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm"}
 ALLOWED_UPLOAD_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.getenv("FLASK_SECRET_KEY", "forever-stream-secret-key")
+app.config["SECRET_KEY"] = load_session_key(Config.FLASK_SECRET_KEY, Config.SESSION_KEY_FILE)
 app.config["MAX_CONTENT_LENGTH"] = Config.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 socketio = SocketIO(app, cors_allowed_origins="*")
 

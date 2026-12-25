@@ -140,6 +140,7 @@ DISCORD_WEBHOOK_URL=your_discord_webhook_url
 OVERLAY_SERVER_HOST=0.0.0.0
 OVERLAY_SERVER_PORT=8080
 WEBUI_PASSWORD=optional_password_to_protect_admin_webui
+# FLASK_SECRET_KEY is optional, see "Editor" below
 MAX_UPLOAD_SIZE_MB=25
 
 # Timezone (optional, defaults to America/Chicago)
@@ -273,6 +274,8 @@ Bar heights, colors, and divider width are adjustable in the editor.
 ### Editor
 
 Open `http://<host>:8080/admin` (also `/webui`, `/editor`, `/studio`, `/customize`) to change the layout, banner, status text, greeting, and footer with a live preview. Saving pushes the change to the stream immediately. Settings and uploads are stored in `overlays/data/`. Set `WEBUI_PASSWORD` to require a password.
+
+`FLASK_SECRET_KEY` signs the login cookies. You can leave it out: a random key is then created on first start and kept in `overlays/data/session_key`, readable only by its owner, so logins survive a restart. Keep that file private, and delete it and restart to log everyone out. To set your own key, generate one with `python3 -c "import secrets; print(secrets.token_hex(32))"`.
 
 ### Chat Commands
 
