@@ -88,10 +88,20 @@
             border-radius: 8px;
             font-size: 39.6px; /* Increased by 50% from 26.4px */
             font-weight: bold;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
         }
         
         .clock-time {
             display: block;
+            /* Inter has true tabular lining figures; keeps colon positions steady */
+            font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+            font-variant-numeric: tabular-nums;
+            font-feature-settings: "tnum" 1;
+            min-width: 9ch;
+            text-align: center;
         }
         
         .local-time {
@@ -99,6 +109,7 @@
             font-size: 0.6em; /* Relative to parent font size */
             font-weight: normal;
             opacity: 0.8;
+            white-space: nowrap;
         }
         
         /* Delay Timer - Top Middle */
@@ -236,7 +247,7 @@
     
     <!-- Notification -->
     <div class="notification">
-        turn off notifications - this stream automatically restarts every 24 hours
+        turn off notifications - this stream automatically restarts at midnight US Central Time
     </div>
     
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
@@ -245,8 +256,16 @@
         const socket = io();
         
         // Clock update
+        let lastClockSecond = null;
+
         function updateClock() {
             const now = new Date();
+            const currentSecond = Math.floor(now.getTime() / 1000);
+            if (currentSecond === lastClockSecond) {
+                return;
+            }
+
+            lastClockSecond = currentSecond;
             const timeString = now.toLocaleTimeString('en-US', {
                 timeZone: 'America/Chicago',
                 hour12: false,
@@ -257,9 +276,9 @@
             document.getElementById('clock').textContent = timeString;
         }
         
-        // Update clock every second
+        // Check frequently so a slightly late browser callback does not skip a visible second.
         updateClock();
-        setInterval(updateClock, 1000);
+        setInterval(updateClock, 250);
         
         // Steam status update
         socket.on('steam_status', (data) => {
@@ -395,19 +414,24 @@
             }
         });
         
+        function formatDuration(totalSeconds) {
+            const minutes = Math.floor(totalSeconds / 60);
+            const seconds = totalSeconds % 60;
+            return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        }
+
         // Delay timer
         let timerInterval = null;
         socket.on('ping_timer_start', (data) => {
-            if (data && data.seconds) {
+            if (data && (data.ends_at || data.seconds)) {
                 const delayTimer = document.getElementById('delayTimer');
-                let remaining = data.seconds;
+                const endsAt = data.ends_at ? data.ends_at * 1000 : Date.now() + (data.seconds * 1000);
                 
                 delayTimer.classList.add('visible');
                 
                 const updateTimer = () => {
-                    const minutes = Math.floor(remaining / 60);
-                    const seconds = remaining % 60;
-                    delayTimer.textContent = `Ping Cooldown: ${minutes}:${seconds.toString().padStart(2, '0')}`;
+                    const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+                    delayTimer.textContent = `Ping Cooldown: ${formatDuration(remaining)}`;
                     
                     if (remaining <= 0) {
                         delayTimer.classList.remove('visible');
@@ -415,8 +439,6 @@
                             clearInterval(timerInterval);
                             timerInterval = null;
                         }
-                    } else {
-                        remaining--;
                     }
                 };
                 
@@ -424,7 +446,7 @@
                 if (timerInterval) {
                     clearInterval(timerInterval);
                 }
-                timerInterval = setInterval(updateTimer, 1000);
+                timerInterval = setInterval(updateTimer, 250);
             }
         });
         

@@ -23,6 +23,10 @@ class Config:
     
     # Discord Webhook
     DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
+    # Delay (seconds) before forwarding a Twitch chat message to Discord.
+    # Gives moderation (AutoMod, bans, timeouts, deletions) a chance to
+    # remove the message before it is mirrored to Discord.
+    DISCORD_CHAT_DELAY = float(os.getenv("DISCORD_CHAT_DELAY", "3"))
     
     # Overlay Server
     OVERLAY_SERVER_HOST = os.getenv("OVERLAY_SERVER_HOST", "0.0.0.0")

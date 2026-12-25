@@ -129,6 +129,10 @@ def launch_overlay_browser():
                         f.write('user_pref("media.autoplay.enabled.user-gestures-needed", false);\n')
                         f.write('user_pref("dom.media.autoplay.blocking_policy", 0);\n')
                         f.write('user_pref("media.volume_scale", "1.0");\n')
+                        # Keep overlay timers responsive in kiosk/headless display environments.
+                        f.write('user_pref("dom.timeout.enable_budget_timer_throttling", false);\n')
+                        f.write('user_pref("dom.min_background_timeout_value", 10);\n')
+                        f.write('user_pref("dom.min_tracking_background_timeout_value", 10);\n')
                         # Use PulseAudio for audio output
                         f.write('user_pref("media.navigator.audio.fake_frequency", 44100);\n')
                     # Add profile path to Firefox command

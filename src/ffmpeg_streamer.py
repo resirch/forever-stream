@@ -62,6 +62,7 @@ class FFmpegStreamer:
         # Use -video_size to specify the exact capture area
         ffmpeg_cmd = [
             'ffmpeg',
+            '-thread_queue_size', '512',
             '-f', 'x11grab',  # Capture X11 display
             '-video_size', '1920x1080',  # Video size to capture
             '-framerate', '30',  # Frame rate
@@ -144,6 +145,8 @@ class FFmpegStreamer:
             '-g', '60',  # GOP size (keyframe interval)
             '-pix_fmt', 'yuv420p',  # Pixel format for compatibility
             '-vf', 'scale=1920:1080',  # Ensure output is exactly 1920x1080
+            '-r', '30',  # Keep the RTMP output at a constant frame rate
+            '-vsync', 'cfr',
         ])
         
         # Audio encoding settings (if audio is available)
@@ -245,8 +248,8 @@ class FFmpegStreamer:
             return False
     
     def restart_stream(self):
-        """Restart the stream (for 24-hour cycle)."""
-        logger.info("Restarting stream (24-hour cycle)")
+        """Restart the stream (scheduled daily midnight in configured timezone)."""
+        logger.info("Restarting stream (scheduled midnight)")
         self.stop_stream()
         time.sleep(5)  # Wait a bit before restarting
         return self.start_stream()
