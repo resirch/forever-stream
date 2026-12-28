@@ -1,5 +1,7 @@
 """Midnight restart, Discord moderation delay, and browser setup, without any network or programs."""
 import asyncio
+import io
+import logging
 import os
 import subprocess
 import sys
@@ -107,6 +109,39 @@ class BrowserSetupTests(unittest.TestCase):
             self.assertLess(command.index("-draw_mouse"), command.index("-i"))
             self.assertEqual(command[command.index("-vf") + 1], video_filter)
             self.assertEqual(command[command.index("-vsync") + 1], "cfr")
+
+
+class StreamKeyLoggingTests(unittest.TestCase):
+    def test_stream_key_never_reaches_console_or_file(self):
+        key = "live_123_secret"
+        root = logging.getLogger()
+        saved, cwd = (root.handlers[:], root.level), os.getcwd()
+        console = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, patch.object(main.Config, "TWITCH_RTMP_KEY", key):
+            os.mkdir(os.path.join(folder, "logs"))
+            root.handlers = []
+            try:
+                os.chdir(folder)
+                with patch("sys.stderr", console):
+                    main.setup_logging()
+                log = logging.getLogger("src.ffmpeg_streamer")
+                log.info(f"Starting FFmpeg stream to rtmp://live.twitch.tv/app/{key}")
+                log.info("FFmpeg: Output #0, flv, to '%s'", f"rtmp://live.twitch.tv/app/{key}")
+                try:
+                    raise RuntimeError(f"bad url {key}")
+                except RuntimeError:
+                    log.exception("Failed")
+                with open("logs/app.log") as file:
+                    written = file.read()
+            finally:
+                os.chdir(cwd)
+                for handler in root.handlers:
+                    handler.close()
+                root.handlers, root.level = saved[0], saved[1]
+        for output in (console.getvalue(), written):
+            self.assertNotIn(key, output)
+            self.assertEqual(output.count("[stream key hidden]"), 3)
+            self.assertIn("src.ffmpeg_streamer - INFO - Starting FFmpeg stream to rtmp://live.twitch.tv/app/[stream key hidden]", output)
 
 
 if __name__ == "__main__":

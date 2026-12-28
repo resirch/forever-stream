@@ -45,16 +45,22 @@ def next_midnight_after(moment: datetime | None = None, tz_name: str | None = No
     return datetime.combine(next_date, datetime.min.time(), tzinfo=tz)
 
 
+class HideStreamKeyFormatter(logging.Formatter):
+    """Mask the Twitch stream key in every log line, including FFmpeg output and tracebacks."""
+
+    def format(self, record):
+        text = super().format(record)
+        key = Config.TWITCH_RTMP_KEY
+        return text.replace(key, '[stream key hidden]') if key else text
+
+
 def setup_logging():
     """Configure logging."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        handlers=[
-            logging.StreamHandler(),
-            logging.FileHandler('logs/app.log')
-        ]
-    )
+    handlers = [logging.StreamHandler(), logging.FileHandler('logs/app.log')]
+    formatter = HideStreamKeyFormatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+    for handler in handlers:
+        handler.setFormatter(formatter)
+    logging.basicConfig(level=logging.INFO, handlers=handlers)
 
 
 class ForeverStream:
