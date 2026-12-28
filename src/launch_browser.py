@@ -5,9 +5,8 @@ import time
 import logging
 import requests
 import os
-import threading
 from .config import Config
-from .cursor_hider import hide_cursor_now, start_cursor_hider
+from .cursor_hider import hide_cursor_now
 
 logger = logging.getLogger(__name__)
 
@@ -291,76 +290,8 @@ def launch_overlay_browser():
                 )
                 logger.info(f"{browser_name} launched (PID: {process.pid})")
 
-                # Hide cursor immediately — banner dismissal clicks move it on-screen.
-                start_cursor_hider()
-                
-                # Route browser audio to stream_sink for FFmpeg capture
-                # Use a background thread to continuously monitor and route audio streams
-                # This is needed because audio streams are created when audio actually plays
-                def route_audio_streams():
-                    """Continuously route all sink inputs to stream_sink."""
-                    while True:
-                        try:
-                            # Get list of sink inputs
-                            result = subprocess.run(
-                                ['pactl', 'list', 'short', 'sink-inputs'],
-                                capture_output=True,
-                                text=True,
-                                timeout=2
-                            )
-                            if result.returncode == 0:
-                                # Move all sink inputs to stream_sink
-                                for line in result.stdout.split('\n'):
-                                    if line.strip():
-                                        parts = line.split('\t')
-                                        if len(parts) >= 2:
-                                            sink_input_id = parts[0]
-                                            # Get detailed info to find current sink
-                                            try:
-                                                info_result = subprocess.run(
-                                                    ['pactl', 'list', 'sink-inputs'],
-                                                    capture_output=True,
-                                                    text=True,
-                                                    timeout=2
-                                                )
-                                                # Find the sink for this input
-                                                current_section = False
-                                                current_sink = None
-                                                for info_line in info_result.stdout.split('\n'):
-                                                    if f'Sink Input #{sink_input_id}' in info_line:
-                                                        current_section = True
-                                                    elif current_section and 'Sink:' in info_line:
-                                                        current_sink = info_line.split('Sink:')[1].strip()
-                                                        break
-                                                    elif current_section and 'Sink Input #' in info_line and sink_input_id not in info_line:
-                                                        break
-                                                
-                                                # Move to stream_sink if not already there
-                                                if current_sink and 'stream_sink' not in current_sink:
-                                                    move_result = subprocess.run(
-                                                        ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
-                                                        capture_output=True,
-                                                        timeout=2
-                                                    )
-                                                    if move_result.returncode == 0:
-                                                        logger.info(f"Routed sink input {sink_input_id} to stream_sink (was: {current_sink})")
-                                            except Exception:
-                                                # Fallback: just try to move it
-                                                move_result = subprocess.run(
-                                                    ['pactl', 'move-sink-input', sink_input_id, 'stream_sink'],
-                                                    capture_output=True,
-                                                    timeout=2
-                                                )
-                                                if move_result.returncode == 0:
-                                                    logger.info(f"Routed sink input {sink_input_id} to stream_sink")
-                        except Exception as e:
-                            logger.debug(f"Error routing audio streams: {e}")
-                        time.sleep(2)  # Check every 2 seconds
-                
-                # Start audio routing thread
-                audio_routing_thread = threading.Thread(target=route_audio_streams, daemon=True)
-                audio_routing_thread.start()
-                logger.info("Started audio routing monitor thread - will route all audio streams to stream_sink")
+                # Nothing moves the cursor but the dialog clicks below, which park it again when done.
+                hide_cursor_now()
                 
                 # Use xdotool to ensure window is fullscreen and positioned correctly
                 try:

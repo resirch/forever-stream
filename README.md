@@ -39,7 +39,7 @@ This application creates an automated Twitch stream that:
    - Launches Firefox in kiosk mode on Xvfb display
    - Displays the overlay HTML page
    - Automatically dismisses Firefox security warnings
-   - Hides cursor using unclutter
+   - Parks the cursor off to the corner (FFmpeg does not capture it)
 
 5. **Twitch Client** (`src/twitch_client.py`)
    - Fetches channel ID from Twitch Helix API
@@ -230,7 +230,7 @@ forever-stream/
 │   ├── profile_config.py   # Overlay settings defaults, validation, and storage
 │   ├── custom_layout.py    # Custom layout validation and storage
 │   ├── session_key.py      # Key that signs editor logins
-│   ├── cursor_hider.py     # Keeps the mouse cursor off the stream
+│   ├── cursor_hider.py     # Parks the mouse cursor in the corner
 │   ├── ffmpeg_streamer.py  # FFmpeg streaming handler
 │   ├── launch_browser.py   # Browser launcher
 │   ├── twitch_client.py    # Twitch API client (with token refresh)
@@ -423,7 +423,7 @@ The application uses PulseAudio for audio routing and capture:
 - Xvfb (X Virtual Framebuffer) provides headless X server
 - Fluxbox window manager manages browser window
 - Firefox runs in kiosk mode, displaying overlay
-- Unclutter hides the mouse cursor
+- FFmpeg captures without the mouse cursor (`-draw_mouse 0`)
 
 ### Network
 

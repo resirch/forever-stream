@@ -55,10 +55,8 @@ fluxbox &
 FLUXBOX_PID=$!
 sleep 2
 
-# Hide cursor before the browser launches so it never appears on stream
-echo "Hiding cursor..."
-pkill -f unclutter 2>/dev/null || true
-unclutter -idle 0.01 -root -noevents &
+# Park the cursor in the corner; FFmpeg captures without it (-draw_mouse 0)
+echo "Parking cursor..."
 xdotool mousemove --screen 0 3000 3000 2>/dev/null || true
 
 # Start the main application (which will launch browser after overlay server starts)
