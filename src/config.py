@@ -23,11 +23,16 @@ class Config:
     
     # Discord Webhook
     DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
+    # Delay (seconds) before forwarding a Twitch chat message to Discord.
+    # Gives moderation (AutoMod, bans, timeouts, deletions) a chance to
+    # remove the message before it is mirrored to Discord.
+    DISCORD_CHAT_DELAY = float(os.getenv("DISCORD_CHAT_DELAY", "3"))
     
     # Overlay Server
     OVERLAY_SERVER_HOST = os.getenv("OVERLAY_SERVER_HOST", "0.0.0.0")
     OVERLAY_SERVER_PORT = int(os.getenv("OVERLAY_SERVER_PORT", "8080"))
     WEBUI_PASSWORD = os.getenv("WEBUI_PASSWORD", "")
+    FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "")
     MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "25"))
     
     # Timezone
@@ -37,6 +42,9 @@ class Config:
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     LOGS_DIR = "logs"
     VIEWER_LOG_FILE = os.path.join(LOGS_DIR, "viewer.log")
+    LAYOUT_FILE = os.path.join(BASE_DIR, "overlays", "layout.json")
+    DEFAULT_LAYOUT_FILE = os.path.join(BASE_DIR, "overlays", "layout.default.json")
     OVERLAY_DATA_DIR = os.getenv("OVERLAY_DATA_DIR", os.path.join(BASE_DIR, "overlays", "data"))
     OVERLAY_CONFIG_FILE = os.path.join(OVERLAY_DATA_DIR, "profile_config.json")
     OVERLAY_UPLOADS_DIR = os.path.join(OVERLAY_DATA_DIR, "uploads")
+    SESSION_KEY_FILE = os.path.join(OVERLAY_DATA_DIR, "session_key")
